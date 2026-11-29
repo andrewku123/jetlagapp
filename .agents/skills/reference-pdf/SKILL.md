@@ -78,7 +78,7 @@ investigation book lists the titles and size buckets but not the requirements.
 ## Reference page
 Built only from `src/data/<prefix>stations.json` and `<prefix>poi.json`:
 station-count grids (hiding-zone altitude band, name length, nearest airport), stations per
-line, counties, in-play airports with coordinates, the POI inventory, the play
+line, counties, in-play airports (names only: Andrew cut the coordinates), the POI inventory, the play
 area's edge stations, cities, and a blank **question log** to fill in during
 play (Andrew's call: the app logs questions, but this is the paper backup if the
 board is reset).

@@ -103,7 +103,7 @@ AIRPORT_SITES = {
     "LGB": ("Long Beach", 33.817650, -118.152270),
 }
 in_play = make_in_play(load_play(path=data("play-area.geojson.json")))
-AIRPORTS = [(f"{c} \u2014 {name}", f"{lat:.6f}, {lon:.6f}")
+AIRPORTS = [(c, f"{c} \u2014 {name}")
             for c, (name, lat, lon) in sorted(
                 AIRPORT_SITES.items(), key=lambda kv: (-airport_counts[kv[0]], kv[0]))
             if in_play(lon, lat)]
@@ -311,13 +311,12 @@ nl_card = tblcard("Stations by name length", f"{nstat} stations",
 # neither airport block is printed (mirrors HAS_AIRPORTS in regions.ts).
 air_card = tblcard(
     "Stations by nearest airport", f"{len(AIRPORTS)} airports",
-    hgrid([(c, airport_counts[c]) for c, _ in
-           ((a.split(" \u2014 ")[0], b) for a, b in AIRPORTS)],
+    hgrid([(c, airport_counts[c]) for c, _ in AIRPORTS],
           "Airport &rarr; stations", nrows=1)) if AIRPORTS else ""
 
 airports_html = ('<ul class="plain air">' + "".join(
-    f'<li><span class="aname">{html.escape(a)}</span><span class="coord">{c}</span></li>'
-    for a, c in AIRPORTS) + '</ul>')
+    f'<li><span class="aname">{html.escape(a)}</span></li>'
+    for _, a in AIRPORTS) + '</ul>')
 
 poi_rows = [(lab, len(POI.get(k, []))) for k, lab in POI_LABELS]
 poi_html = ('<ul class="cols cnts">' + "".join(
@@ -430,7 +429,6 @@ table.log th {{ font-size:8.5px; color:#666; font-weight:600; text-align:left;
 table.log td {{ border:1px solid #e2e2e2; height:15px; vertical-align:top; }}
 table.log td.num {{ width:16px; font-size:8px; color:#999; text-align:center; }}
 table.log th:nth-child(2) {{ width:52%; }} table.log th:nth-child(4) {{ width:16%; }}
-.coord {{ font-size:9px; color:#555; font-family:'IBM Plex Mono', monospace; }}
 footer {{ font-size:8px; color:#888; margin-top:8px; }}
 </style></head><body>
 <h1>Jet Lag: Hide &amp; Seek &mdash; Question Deck ({SIZE.title()}) &middot; {REGION['label']}</h1>
