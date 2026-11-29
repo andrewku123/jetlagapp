@@ -2,6 +2,8 @@ import type { DayType, QuestionKind, QuestionRecord, Station } from '../types'
 import { applyFilters, stationPasses } from './elimination'
 import { poiKey, poisWithinRadius, TENTACLE_INSIDE, TENTACLE_OUTSIDE } from './poi'
 import { metroLinesWithinRadius } from './metroLines'
+import { endgameClippedRegion, type LatLngMultiPolygon } from './questionRegions'
+import { circlePolygon } from './geo'
 
 // "What would each answer leave?" — the seeker sets up a question, and before
 // the hider replies the Ask form shows how many stations every possible answer
@@ -17,6 +19,8 @@ export interface AnswerOption {
 export interface AnswerOutcome extends AnswerOption {
   record: QuestionRecord
   keep: Station[]
+  // endgame only: share of the hiding zone this answer leaves clear (0..1)
+  zoneLeft?: number
 }
 
 const ANSWER_PAIRS: [string, string][] = [
@@ -122,4 +126,50 @@ export function answerOutcomesSliced(
 // outcome. Smaller is better; an answer that keeps everything splits nothing.
 export function worstCaseLeft(outcomes: AnswerOutcome[]): number {
   return outcomes.reduce((m, o) => Math.max(m, o.keep.length), 0)
+}
+
+// Shoelace area of [lat, lon] rings on a local equirectangular projection (lon
+// scaled by cos of the zone's latitude). Only used for ratios within one zone.
+function ringArea(ring: [number, number][], cosLat: number): number {
+  let a = 0
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    a += ring[j][1] * cosLat * ring[i][0] - ring[i][1] * cosLat * ring[j][0]
+  }
+  return Math.abs(a) / 2
+}
+
+function multiArea(mp: LatLngMultiPolygon, cosLat: number): number {
+  return mp.reduce(
+    (sum, poly) => sum + poly.reduce((s, ring, k) => s + (k === 0 ? 1 : -1) * ringArea(ring, cosLat), 0),
+    0,
+  )
+}
+
+// Endgame version of answerOutcomes: the board is one station, so instead of
+// counting stations each answer reports the share of the hiding zone it leaves
+// clear (zoneLeft, 0..1) — the area MapView shades when the answer is logged.
+// keep is the endgame station while any of its zone survives, else empty.
+export function endgameZoneOutcomes(
+  station: Station,
+  zoneMi: number,
+  template: Omit<QuestionRecord, 'params'>,
+  options: AnswerOption[],
+): AnswerOutcome[] {
+  const center = { lat: station.lat, lon: station.lon }
+  const cosLat = Math.cos((center.lat * Math.PI) / 180)
+  const disk = ringArea(circlePolygon(center, zoneMi).map((p) => [p.lat, p.lon] as [number, number]), cosLat)
+  return options.map((o) => {
+    const record: QuestionRecord = { ...template, params: o.params }
+    const cut = endgameClippedRegion(record, center, zoneMi)
+    const zoneLeft = disk > 0 ? Math.min(1, Math.max(0, 1 - (cut ? multiArea(cut, cosLat) : 0) / disk)) : 1
+    return { ...o, record, keep: zoneLeft > 0.001 ? [station] : [], zoneLeft }
+  })
+}
+
+// "37% of zone" style label for an endgame outcome's surviving share.
+export function zoneLeftLabel(zoneLeft: number): string {
+  const pct = zoneLeft * 100
+  if (pct > 0 && pct < 1) return '<1% of zone'
+  if (pct < 100 && pct > 99) return '>99% of zone'
+  return `${Math.round(pct)}% of zone`
 }

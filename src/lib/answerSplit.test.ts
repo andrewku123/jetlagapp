@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { answerOptions, answerOutcomes, answerOutcomesSliced, worstCaseLeft } from './answerSplit'
+import { answerOptions, answerOutcomes, answerOutcomesSliced, endgameZoneOutcomes, worstCaseLeft, zoneLeftLabel } from './answerSplit'
 import type { AnswerOutcome } from './answerSplit'
 import { applyFilters } from './elimination'
 import { TENTACLE_OUTSIDE, TENTACLE_INSIDE } from './poi'
@@ -166,4 +166,34 @@ describe('area answers match logging (Bay Area, land-only)', () => {
       }
     }, 60000)
   }
+})
+
+describe('endgameZoneOutcomes', () => {
+  const st = STATIONS[0]
+  const endgameTemplate = { ...template('radar'), endgame: true, zoneMi: 1 }
+
+  it('reports the share of the hiding zone each radar answer leaves', () => {
+    const params = { lat: st.lat, lon: st.lon, radiusMiles: 0.5, answer: 'yes' }
+    const out = endgameZoneOutcomes(st, 1, endgameTemplate, answerOptions('radar', params))
+    const yes = out.find((o) => o.key === 'yes')!
+    const no = out.find((o) => o.key === 'no')!
+    // a half-radius circle at the centre is a quarter of the zone
+    expect(yes.zoneLeft).toBeCloseTo(0.25, 1)
+    expect(no.zoneLeft).toBeCloseTo(0.75, 1)
+    expect(yes.keep).toEqual([st])
+    expect(yes.record.params.answer).toBe('yes')
+  })
+
+  it('keeps the whole zone, or none of it, for a radar that misses it', () => {
+    const params = { lat: st.lat + 1, lon: st.lon, radiusMiles: 1, answer: 'yes' }
+    const out = endgameZoneOutcomes(st, 1, endgameTemplate, answerOptions('radar', params))
+    expect(out.find((o) => o.key === 'yes')!.keep).toEqual([])
+    expect(out.find((o) => o.key === 'no')!.zoneLeft).toBeCloseTo(1, 3)
+  })
+
+  it('labels small and large shares without rounding to 0% / 100%', () => {
+    expect(zoneLeftLabel(0.004)).toBe('<1% of zone')
+    expect(zoneLeftLabel(0.995)).toBe('>99% of zone')
+    expect(zoneLeftLabel(0.37)).toBe('37% of zone')
+  })
 })

@@ -499,3 +499,5 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .split-verdict.none { color: #f0b72f; }
 .preview-banner { background: #dbeafe; color: #1e3a8a; border-color: #2f81f7; }
 .preview-banner button { border-color: #2f81f7; color: #1e3a8a; }
+/* stacked under the endgame banner when previewing in endgame */
+.preview-banner.below-endgame { top: 48px; }
