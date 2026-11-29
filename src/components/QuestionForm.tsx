@@ -1398,12 +1398,19 @@ export default function QuestionForm({
         <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" />
       </div>
 
-      {(eliminatesEffective || endgameOnlyKind) && (
-        <label className="endgame-check" title="Endgame questions still eliminate stations map-wide (except sea level, which is a note until unmarked, since real height is allowed in endgame), but their shading is clipped to the hiding zone to help pinpoint the hider inside it.">
+      {(eliminatesEffective || endgameOnlyKind || kind === 'photo') && (
+        <label
+          className="endgame-check"
+          title={
+            kind === 'photo'
+              ? "Tags the photo as asked in the endgame. Photos don't eliminate, so this only labels the history."
+              : 'Endgame questions still eliminate stations map-wide (except sea level, which is a note until unmarked, since real height is allowed in endgame), but their shading is clipped to the hiding zone to help pinpoint the hider inside it.'
+          }
+        >
           <input type="checkbox" checked={endgameFlag} onChange={(e) => setEndgameFlag(e.target.checked)} />
           <span className="endgame-text">
             Endgame question
-            <span className="muted">shading clips to the hiding zone</span>
+            <span className="muted">{kind === 'photo' ? 'tags it in the history' : 'shading clips to the hiding zone'}</span>
           </span>
         </label>
       )}

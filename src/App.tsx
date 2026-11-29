@@ -650,11 +650,15 @@ export default function App() {
                       {q.eliminates && !q.vetoed && (
                         <button onClick={() => toggleActive(q.id)}>{q.active ? 'Disable' : 'Enable'}</button>
                       )}
-                      {q.eliminates && (
+                      {(q.eliminates || q.kind === 'photo') && (
                         <button
                           className={q.endgame ? 'on' : ''}
                           onClick={() => toggleEndgame(q.id)}
-                          title="Endgame questions still eliminate map-wide (except sea level, a note until unmarked), but their shading is clipped to the hiding zone."
+                          title={
+                            q.eliminates
+                              ? 'Endgame questions still eliminate map-wide (except sea level, a note until unmarked), but their shading is clipped to the hiding zone.'
+                              : "Tags the photo as asked in the endgame. Photos don't eliminate, so this only labels the history."
+                          }
                         >
                           {q.endgame ? 'Unmark endgame' : 'Mark endgame'}
                         </button>
