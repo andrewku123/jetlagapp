@@ -99,13 +99,15 @@ function timetables(net: NetworkFile) {
 
 // Fastest transit time between consecutive question spots, against how long it
 // took. A stretch that overlaps a curse is curse time, and anything from the
-// endgame start on is endgame; neither gets a comparison.
+// endgame start on is endgame; neither gets a comparison. Nor does the trip to a
+// randomized question: the seekers moved to ask a different one.
 function travelBetweenQuestions(
   net: NetworkFile,
   questions: QuestionRecord[],
   curses: ReviewCurse[],
   onTrain: Set<string>,
   endgameAt?: number,
+  randomized: Set<string> = new Set(),
 ): Map<string, Travel> {
   const out = new Map<string, Travel>()
   const day = timetables(net)
@@ -115,7 +117,7 @@ function travelBetweenQuestions(
     if (!here) continue
     const { spot } = here
     if (endgameAt !== undefined && q.createdAt >= endgameAt) break
-    if (prev && !curseOver(curses, askedAt(prev.q), askedAt(q))) {
+    if (prev && !randomized.has(q.id) && !curseOver(curses, askedAt(prev.q), askedAt(q))) {
       const { tt, sec } = day(askedAt(prev.q))
       if (tt) {
         let secs: number
@@ -372,9 +374,10 @@ function RoundView({
   const net = useNetwork()
   const curses = useMemo(() => setup.curses ?? [], [setup.curses])
   const onTrain = useMemo(() => new Set(setup.onTrain ?? []), [setup.onTrain])
+  const randomized = useMemo(() => new Set(setup.randomized ?? []), [setup.randomized])
   const travel = useMemo(
-    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, setup.endgameStartAt) : new Map<string, Travel>()),
-    [net, questions, curses, onTrain, setup.endgameStartAt],
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, setup.endgameStartAt, randomized) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, setup.endgameStartAt, randomized],
   )
   const cursed = useMemo(() => cursedQuestions(questions, curses, setup.startAt), [questions, curses, setup.startAt])
   const trips = useMemo(
@@ -539,6 +542,7 @@ function RoundView({
                       travel={r.ev.kind === 'question' ? travel.get(r.ev.record.id) : undefined}
                       curse={r.ev.kind === 'question' ? cursed.get(r.ev.record.id) : undefined}
                       endgame={r.ev.kind === 'question' && setup.endgameStartAt !== undefined && r.ev.record.createdAt >= setup.endgameStartAt}
+                      randomized={r.ev.kind === 'question' && randomized.has(r.ev.record.id)}
                       units={game.units}
                       on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.ev.at)}
@@ -594,7 +598,7 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. This only changes the review, never the saved game.</p>
+              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. This only changes the review, never the saved game.</p>
               <ul className="qlist">
                 {game.questions.map((q, i) => {
                   const flags: string[] = []
@@ -619,6 +623,19 @@ function RoundView({
                           }}
                         />
                         {clock(q.createdAt)} · {describeRecord(q, game.units)}
+                      </label>
+                      <label className="chk review-train">
+                        <input
+                          type="checkbox"
+                          checked={randomized.has(q.id)}
+                          onChange={(e) => {
+                            const next = new Set(randomized)
+                            if (e.target.checked) next.add(q.id)
+                            else next.delete(q.id)
+                            edit({ randomized: [...next] })
+                          }}
+                        />
+                        randomized by hider
                       </label>
                       {spotOf(q) && (
                         <label className="chk review-train">
@@ -674,6 +691,7 @@ function TimelineRow({
   travel,
   curse,
   endgame,
+  randomized,
   units,
   on,
   onPick,
@@ -682,6 +700,7 @@ function TimelineRow({
   travel?: Travel
   curse?: ReviewCurse
   endgame?: boolean
+  randomized?: boolean
   units: 'imperial' | 'metric'
   on: boolean
   onPick: () => void
@@ -698,6 +717,7 @@ function TimelineRow({
         {photo && !endgame && <span className="tag">unranked</span>}
         {curse && !endgame && <span className="tag curse">curse time</span>}
         {endgame && <span className="tag">endgame, not ranked</span>}
+        {randomized && !endgame && <span className="tag">randomized, not ranked</span>}
         {ev.kind === 'question' && ev.record.curse && <span className="tag curse">curse info</span>}
       </div>
       <div className="qreward">

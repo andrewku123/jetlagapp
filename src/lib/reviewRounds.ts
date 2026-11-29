@@ -123,6 +123,7 @@ export interface ReviewSetup {
   foundAt?: number
   excluded?: string[] // question ids unticked in cleanup
   onTrain?: string[] // question ids asked from a moving train
+  randomized?: string[] // question ids the hider randomized: not the seekers' choice, so not ranked
   curses?: ReviewCurse[]
 }
 
