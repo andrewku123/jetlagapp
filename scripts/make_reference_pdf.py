@@ -11,8 +11,11 @@ hider, tie-breaks, the end-game escape hatch) live once in the header strip
 instead of being repeated on each card.
 
     python3 scripts/make_reference_pdf.py --region bay
+
+On a map whose board changes by day (weekday-only or weekend-only lines or
+stations, as the app's Weekday/Weekend toggle), this prints one card per day.
 """
-import argparse, json, collections, html, os, re, sys
+import argparse, json, collections, html, os, re, subprocess, sys
 
 SCRIPTS = os.path.dirname(os.path.abspath(__file__))
 REPO = os.path.dirname(SCRIPTS)
@@ -39,6 +42,8 @@ ap.add_argument("--region", default="bay", choices=sorted(REGIONS),
                 help="which map to print; also sets the game size (default bay)")
 ap.add_argument("--size", default=None, choices=SIZES,
                 help="override the map's own size (rarely needed)")
+ap.add_argument("--day", default=None, choices=("wd", "we"),
+                help="weekday or weekend card; default prints both where they differ")
 ap.add_argument("--out", default=None, help="output PDF path")
 ARGS = ap.parse_args()
 REGION = REGIONS[ARGS.region]
@@ -51,7 +56,36 @@ def data(name):
     return os.path.join(REPO, "src", "data", REGION["prefix"] + name)
 
 
-ST = json.load(open(data("stations.json")))
+# ---------- day type ----------
+# Mirrors the app: a station is in play only on days it's served at least
+# hourly (App.tsx, ELIGIBLE_HEADWAY_MIN), and linesExcludedOn() in
+# src/lib/style.ts drops the weekday-only lines on weekends and the map's
+# weekdayExcludedLines (src/data/regions.ts) on weekdays.
+ELIGIBLE_HEADWAY_MIN = 60
+WEEKEND_EXCLUDED_LINES = {"Caltrain Express", "Caltrain Limited"}
+WEEKDAY_EXCLUDED_LINES = {"bay": {"Oakland Alameda Water Shuttle"}}.get(ARGS.region, set())
+DAY_LABEL = {"wd": "Weekday", "we": "Weekend"}
+EXCLUDED = {"wd": WEEKDAY_EXCLUDED_LINES, "we": WEEKEND_EXCLUDED_LINES}
+ALL_ST = json.load(open(data("stations.json")))
+
+
+def eligible(day):
+    return [s for s in ALL_ST if s["headwayMin"][day] <= ELIGIBLE_HEADWAY_MIN]
+
+
+DAY_MATTERS = ({s["id"] for s in eligible("wd")} != {s["id"] for s in eligible("we")}
+               or any(l in EXCLUDED["wd"] | EXCLUDED["we"]
+                      for s in ALL_ST for l in s["lines"]))
+if DAY_MATTERS and ARGS.day is None:
+    for d in ("wd", "we"):
+        out = ([] if ARGS.out is None else
+               ["--out", re.sub(r"(\.pdf)?$", f"_{DAY_LABEL[d].lower()}.pdf", ARGS.out, count=1)])
+        subprocess.run([sys.executable, *sys.argv, "--day", d, *out], check=True)
+    sys.exit(0)
+DAY = ARGS.day if DAY_MATTERS else None
+ST = [dict(s, lines=[l for l in s["lines"] if l not in EXCLUDED[DAY]])
+      for s in eligible(DAY)] if DAY else ALL_ST
+ST_IDS = {s["id"] for s in ST}
 POI = json.load(open(data("poi.json")))
 M2FT = 3.28084
 
@@ -79,7 +113,7 @@ ZONE_ELEV = json.load(open(data("zone-elev.json")))
 ZONE_MI = 0.5 if SIZE == "large" else 0.25
 _band = ZONE_ELEV["bandsMi"].index(ZONE_MI)
 zone_ft = [(lo * M2FT, hi * M2FT) for lo, hi in
-           (b[_band] for b in ZONE_ELEV["stations"].values() if b)]
+           (b[_band] for sid, b in ZONE_ELEV["stations"].items() if b and sid in ST_IDS)]
 BIN = 50
 nbins = max(1, int(max(0, max(hi for _, hi in zone_ft)) // BIN) + 1) if zone_ft else 1
 alt_counts = [0] * nbins
@@ -431,7 +465,7 @@ table.log td.num {{ width:16px; font-size:8px; color:#999; text-align:center; }}
 table.log th:nth-child(2) {{ width:52%; }} table.log th:nth-child(4) {{ width:16%; }}
 footer {{ font-size:8px; color:#888; margin-top:8px; }}
 </style></head><body>
-<h1>Jet Lag: Hide &amp; Seek &mdash; Question Deck ({SIZE.title()}) &middot; {REGION['label']}</h1>
+<h1>Jet Lag: Hide &amp; Seek &mdash; Question Deck ({SIZE.title()}) &middot; {REGION['label']}{f" &middot; {DAY_LABEL[DAY]}" if DAY else ""}</h1>
 <div class="rules">
   <div><b>Answer window</b> is on each card. Miss it and the hider\u2019s clock pauses
     until they answer &mdash; and they draw <b>no</b> card.</div>
@@ -454,12 +488,13 @@ figures are this map\u2019s own data.</footer>
 </body></html>"""
 
 open("/tmp/reference.html", "w").write(doc)
-print(f"size={SIZE} region={ARGS.region} cards={len(cards)} "
+print(f"size={SIZE} region={ARGS.region} day={DAY or 'any'} cards={len(cards)} "
       f"matching={len(MATCHING)} measuring={len(MEASURING)} thermo={len(THERMO)} "
       f"tentacles={len(TENTACLES_1MI)+len(TENTACLES_15MI)} photo={len(PHOTO)} "
       f"stations={nstat} pois={sum(n for _, n in poi_rows)}")
 
-OUT = ARGS.out or os.path.join(REPO, f"jetlag_reference_{ARGS.region}_{SIZE}.pdf")
+_suffix = f"_{DAY_LABEL[DAY].lower()}" if DAY else ""
+OUT = ARGS.out or os.path.join(REPO, f"jetlag_reference_{ARGS.region}_{SIZE}{_suffix}.pdf")
 from playwright.sync_api import sync_playwright
 with sync_playwright() as p:
     b = p.chromium.connect_over_cdp("http://localhost:29229")

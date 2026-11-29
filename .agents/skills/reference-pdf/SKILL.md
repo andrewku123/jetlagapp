@@ -18,8 +18,18 @@ own data — no Overpass call, no hand-maintained lists.
 ## Run
 ```bash
 python3 scripts/make_reference_pdf.py --region bay
-# -> ./jetlag_reference_bay_medium.pdf   (git-ignored deliverable)
+# -> ./jetlag_reference_bay_medium_weekday.pdf + ..._weekend.pdf   (git-ignored)
 ```
+**Weekday and weekend are separate cards** (Andrew: "it would be nice to
+differentiate"). On a map whose board changes by day — the eligible-station set
+differs, or it has day-only lines — the script re-runs itself once per day; pass
+`--day wd|we` for just one. Each card keeps only the stations served at least
+hourly that day (`headwayMin[day] <= 60`, as `App.tsx` filters) and drops that
+day's excluded lines from every station (mirrors `linesExcludedOn()`:
+`WEEKEND_EXCLUDED_LINES` in `src/lib/style.ts`, each map's
+`weekdayExcludedLines` in `src/data/regions.ts` — keep the script's copies in
+sync). Maps where nothing changes by day (LA, SF Muni, DC) print one card with
+no day in the title or filename.
 **A map is a game size**: `src/data/region-sizes.json` (keyed by each
 `REGIONS` entry's `app_id`, the same file the app reads) decides the deck, so
 `--region` alone prints the right card and a new map declares its size there
