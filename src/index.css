@@ -179,6 +179,11 @@ body { background: var(--bg); color: var(--text); }
   flex: none; background: var(--panel2); color: var(--text);
   border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px;
 }
+.draw-coords-gps {
+  display: block; margin-top: 6px; background: var(--panel2); color: var(--text);
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px 8px; cursor: pointer; font-size: 12px;
+}
+.draw-coords-gps:disabled { opacity: 0.6; cursor: default; }
 .draw-coords-err { margin-top: 4px; color: #cf222e; font-size: 11px; }
 .draw-coord-readout { margin-top: 6px; display: flex; flex-direction: column; gap: 4px; align-items: stretch; }
 .draw-coord-readout .cr-hint { font-size: 11px; color: var(--muted); white-space: nowrap; }
@@ -248,6 +253,14 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   text-decoration: underline;
   cursor: pointer;
 }
+.qform .usegps {
+  display: block;
+  margin-top: 4px;
+  padding: 6px 10px;
+  font-size: 12px;
+}
+.qform .usegps:disabled { opacity: 0.6; cursor: default; }
+.qform .gps-err { margin-top: 4px; color: #cf222e; font-size: 11px; }
 .qform .uselast:disabled { color: var(--muted); opacity: 0.45; cursor: default; text-decoration: none; }
 .qform .qrow-cat { align-items: flex-start; }
 .qform .qcat { flex: 1; }

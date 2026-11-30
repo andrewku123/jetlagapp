@@ -35,6 +35,7 @@ import { describeRecord } from '../lib/describe'
 import { stationColor, isMultiSystem, linesExcludedOn } from '../lib/style'
 import { bisectorPolyline, bisectorHalfPlane, circlePolygon, haversineMiles, formatDistance, formatElevation, parseLatLng } from '../lib/geo'
 import { RADAR_OPTIONS } from '../data/questions'
+import { useGpsFix, formatGpsFix, GPS_AVAILABLE } from '../lib/gps'
 import { playAreaData, transitLinesData as transitData, MAP_CENTER, MAP_ZOOM } from '../data/regions'
 
 // Touch devices have no fine pointer, so the small station dots are hard to tap.
@@ -1116,6 +1117,7 @@ export default function MapView({
   // second coordinate field for two-point tools (line / bisector / measure), so
   // both endpoints can be entered at once instead of one-then-the-other
   const [coordTextB, setCoordTextB] = useState('')
+  const gps = useGpsFix()
   const [coordError, setCoordError] = useState(false)
   // coordinate read-out tool: a transient dot + copied coords, no annotation
   const [coordPin, setCoordPin] = useState<LatLng | null>(null)
@@ -1574,6 +1576,24 @@ export default function MapView({
                   <button onClick={addCoordPoint}>{tool === 'compass' ? 'Draw' : 'Add'}</button>
                 </div>
               ))}
+            {showCoordEntry && GPS_AVAILABLE && (
+              <button
+                className="draw-coords-gps"
+                disabled={gps.status === 'locating'}
+                onClick={() =>
+                  gps.locate((p) => {
+                    const t = formatGpsFix(p)
+                    setCoordError(false)
+                    const twoPoint = tool === 'line' || tool === 'bisector' || tool === 'measure'
+                    if (twoPoint && coordText.trim()) setCoordTextB(t)
+                    else setCoordText(t)
+                  })
+                }
+              >
+                {gps.status === 'locating' ? 'Getting location…' : '📍 Use my location'}
+              </button>
+            )}
+            {gps.error && <div className="draw-coords-err">{gps.error}</div>}
             {coordError && <div className="draw-coords-err">Couldn’t read those coordinates.</div>}
           </div>
         )}

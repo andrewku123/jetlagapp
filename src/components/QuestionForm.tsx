@@ -12,6 +12,7 @@ import { countyAt } from '../lib/counties'
 import { stateAt } from '../lib/states'
 import { cityAt, inPlayArea, NO_CITY_LABEL } from '../lib/cities'
 import { zipAt } from '../lib/zip'
+import { useGpsFix, formatGpsFix, GPS_AVAILABLE } from '../lib/gps'
 import { usgsGroundElevationM } from '../lib/usgsElevation'
 import { PHOTO, type GameSize } from '../data/questionSets'
 import { answerOptions, answerOutcomesSliced, worstCaseLeft, type AnswerOutcome } from '../lib/answerSplit'
@@ -133,7 +134,7 @@ function fmt(p: LatLng | null): string {
   return p ? `${p.lat.toFixed(4)}, ${p.lon.toFixed(4)}` : '— click map —'
 }
 
-// A location picker: manual lat/lon entry (primary), with last map click as a fallback.
+// A location picker: manual lat/lon entry or the phone's GPS, with last map click as a fallback.
 function CoordPicker({
   label,
   point,
@@ -149,8 +150,9 @@ function CoordPicker({
 }) {
   const [text, setText] = useState('')
   const [err, setErr] = useState(false)
-  function apply() {
-    const p = parseLatLng(text)
+  const gps = useGpsFix()
+  function apply(raw = text) {
+    const p = parseLatLng(raw)
     if (!p) {
       setErr(true)
       return
@@ -180,8 +182,24 @@ function CoordPicker({
             if (e.key === 'Enter') apply()
           }}
         />
-        <button onClick={apply}>Set</button>
+        <button onClick={() => apply()}>Set</button>
       </div>
+      {GPS_AVAILABLE && (
+        <button
+          className="usegps"
+          disabled={gps.status === 'locating'}
+          onClick={() =>
+            gps.locate((p) => {
+              const t = formatGpsFix(p)
+              setText(t)
+              apply(t)
+            })
+          }
+        >
+          {gps.status === 'locating' ? 'Getting location…' : '📍 Use my location'}
+        </button>
+      )}
+      {gps.error && <div className="gps-err">{gps.error}</div>}
       <button
         className="uselast"
         disabled={!lastClick}
