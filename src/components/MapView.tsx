@@ -35,7 +35,7 @@ import { describeRecord } from '../lib/describe'
 import { stationColor, isMultiSystem, linesExcludedOn } from '../lib/style'
 import { bisectorPolyline, bisectorHalfPlane, circlePolygon, haversineMiles, formatDistance, formatElevation, parseLatLng } from '../lib/geo'
 import { RADAR_OPTIONS } from '../data/questions'
-import { useGpsFix, formatGpsFix, GPS_AVAILABLE } from '../lib/gps'
+import { useGpsFix, useGpsWatch, formatGpsFix, GPS_AVAILABLE, type GpsFix } from '../lib/gps'
 import { playAreaData, transitLinesData as transitData, MAP_CENTER, MAP_ZOOM } from '../data/regions'
 
 // Touch devices have no fine pointer, so the small station dots are hard to tap.
@@ -1010,6 +1010,53 @@ function CoordPane() {
   return null
 }
 
+// Your live GPS position: a blue dot with a faint accuracy circle, in its own
+// click-through pane above stations. Centers the map on the first fix after
+// the locate button is turned on.
+const LOCATE_ICON = L.divIcon({
+  className: 'locate-dot',
+  html: '<span class="locate-dot-halo"></span><span class="locate-dot-core"></span>',
+  iconSize: [22, 22],
+  iconAnchor: [11, 11],
+})
+
+function LocateMe({ fix }: { fix: GpsFix | null }) {
+  const map = useMap()
+  const centered = useRef(false)
+  useEffect(() => {
+    const name = 'locateDot'
+    let pane = map.getPane(name)
+    if (!pane) {
+      pane = map.createPane(name)
+      pane.style.zIndex = '680'
+    }
+    pane.style.pointerEvents = 'none'
+  }, [map])
+  useEffect(() => {
+    if (!fix) {
+      centered.current = false
+      return
+    }
+    if (centered.current) return
+    centered.current = true
+    map.setView([fix.p.lat, fix.p.lon], Math.max(map.getZoom(), 15))
+  }, [fix, map])
+  if (!fix) return null
+  const center: [number, number] = [fix.p.lat, fix.p.lon]
+  return (
+    <>
+      <Circle
+        center={center}
+        radius={fix.accuracyM}
+        pane="locateDot"
+        interactive={false}
+        pathOptions={{ color: '#1a73e8', weight: 1, opacity: 0.4, fillColor: '#1a73e8', fillOpacity: 0.12 }}
+      />
+      <Marker position={center} icon={LOCATE_ICON} pane="locateDot" interactive={false} keyboard={false} />
+    </>
+  )
+}
+
 // Dims or hides the station pane while the POI tab is open so POI dots stand out.
 // 'faded' keeps stations clickable as faint context; 'hidden' also drops their
 // hit-testing so only POIs respond. Resets to full opacity otherwise.
@@ -1118,6 +1165,8 @@ export default function MapView({
   // both endpoints can be entered at once instead of one-then-the-other
   const [coordTextB, setCoordTextB] = useState('')
   const gps = useGpsFix()
+  const [locating, setLocating] = useState(false)
+  const live = useGpsWatch(locating)
   const [coordError, setCoordError] = useState(false)
   // coordinate read-out tool: a transient dot + copied coords, no annotation
   const [coordPin, setCoordPin] = useState<LatLng | null>(null)
@@ -1645,6 +1694,18 @@ export default function MapView({
         </div>
       )}
 
+      {GPS_AVAILABLE && (
+        <button
+          className={'locate-btn' + (locating ? ' on' : '')}
+          onClick={() => setLocating((v) => !v)}
+          aria-label={locating ? 'Stop showing my location' : 'Show my location'}
+          title={locating ? 'Stop showing my location' : 'Show my location'}
+        >
+          ◎
+        </button>
+      )}
+      {locating && live.error && <div className="locate-err">{live.error}</div>}
+
       <MapContainer
         center={MAP_CENTER}
         zoom={MAP_ZOOM}
@@ -1668,6 +1729,7 @@ export default function MapView({
         <StationRenderer onChange={setStationRenderer} />
         <AnswerPinRenderer onChange={setAnswerPinRenderer} />
         <CoordPane />
+        {locating && <LocateMe fix={live.fix} />}
         <StationView mode={stationView} />
         {pois.length > 0 && <PoiLayer pois={pois} interactive={selectMode} />}
 
