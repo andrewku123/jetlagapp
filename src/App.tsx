@@ -11,6 +11,7 @@ import { SYSTEM_COLORS, SYSTEM_ORDER, linesExcludedOn } from './lib/style'
 import { ELIGIBLE_HEADWAY_MIN } from './data/questionSets'
 import { castCurse, curseMultiplier, defaultHidingRadiusMi, hidingRadiusMi as effectiveRadiusMi, NO_CURSES } from './lib/hidingZone'
 import { formatDistance } from './lib/geo'
+import { sortAlongLine } from './lib/lineOrder'
 import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, curseUnmarkBlocked } from './data/questions'
 import { POI_CATEGORIES, POI_BY_CATEGORY } from './lib/poi'
 import type { RenderPoi } from './lib/poi'
@@ -80,7 +81,10 @@ function groupByAgencyLine(list: Station[]): AgencyGroup[] {
         .sort((a, b) => a.localeCompare(b))
         .map((line) => ({
           line,
-          stations: byLine.get(line)!.slice().sort((a, b) => a.name.localeCompare(b.name)),
+          stations:
+            line === '—'
+              ? byLine.get(line)!.slice().sort((a, b) => a.name.localeCompare(b.name))
+              : sortAlongLine(line, byLine.get(line)!),
         }))
       return { agency, count: unique.size, lines }
     })
@@ -97,7 +101,7 @@ export default function App() {
   // collapse behind a ⚙ button so the topbar stays one compact row
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [suspectSort, setSuspectSort] = useState<'name' | 'agency'>('name')
+  const [suspectSort, setSuspectSort] = useState<'name' | 'agency'>('agency')
   const [suspectQuery, setSuspectQuery] = useState('')
   const [shareCode, setShareCode] = useState('')
   const [shareMsg, setShareMsg] = useState<string | null>(null)
@@ -694,7 +698,7 @@ export default function App() {
                   onChange={(e) => setSuspectSort(e.target.value as 'name' | 'agency')}
                 >
                   <option value="name">by name</option>
-                  <option value="agency">by agency → line</option>
+                  <option value="agency">by line (route order)</option>
                 </select>
               </div>
               <div className="searchbar">
