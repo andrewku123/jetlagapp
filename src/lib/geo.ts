@@ -53,6 +53,17 @@ export function formatDistance(miles: number, units: Units, step = 0): string {
   return `${val.toFixed(2)} ${unit}`
 }
 
+/**
+ * Format a distance at 2 dp, rounded down ('floor') or up ('ceil') instead of to
+ * nearest, so a value just short of a minimum never prints the same as it.
+ */
+export function formatDistanceBound(miles: number, units: Units, dir: 'floor' | 'ceil'): string {
+  const val = units === 'metric' ? miles * KM_PER_MILE : miles
+  const unit = units === 'metric' ? 'km' : 'mi'
+  const hundredths = Math.round(val * 100 * 1e6) / 1e6
+  return `${(Math[dir](hundredths) / 100).toFixed(2)} ${unit}`
+}
+
 /** Format an elevation (stored canonically in meters) for the chosen units. */
 export function formatElevation(meters: number, units: Units): string {
   if (units === 'imperial') return `${Math.round(meters * FEET_PER_METER)} ft`

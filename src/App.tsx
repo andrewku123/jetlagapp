@@ -11,7 +11,8 @@ import { SYSTEM_COLORS, SYSTEM_ORDER, linesExcludedOn } from './lib/style'
 import { ELIGIBLE_HEADWAY_MIN } from './data/questionSets'
 import { castCurse, curseMultiplier, defaultHidingRadiusMi, hidingRadiusMi as effectiveRadiusMi, NO_CURSES } from './lib/hidingZone'
 import { formatDistance } from './lib/geo'
-import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, curseUnmarkBlocked } from './data/questions'
+import { sortAlongLine } from './lib/lineOrder'
+import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, curseUnmarkBlocked, ENDGAME_TAG_ONLY_KINDS } from './data/questions'
 import { POI_CATEGORIES, POI_BY_CATEGORY } from './lib/poi'
 import type { RenderPoi } from './lib/poi'
 import type { AnswerOutcome } from './lib/answerSplit'
@@ -80,7 +81,10 @@ function groupByAgencyLine(list: Station[]): AgencyGroup[] {
         .sort((a, b) => a.localeCompare(b))
         .map((line) => ({
           line,
-          stations: byLine.get(line)!.slice().sort((a, b) => a.name.localeCompare(b.name)),
+          stations:
+            line === '—'
+              ? byLine.get(line)!.slice().sort((a, b) => a.name.localeCompare(b.name))
+              : sortAlongLine(line, byLine.get(line)!),
         }))
       return { agency, count: unique.size, lines }
     })
@@ -97,7 +101,7 @@ export default function App() {
   // collapse behind a ⚙ button so the topbar stays one compact row
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [suspectSort, setSuspectSort] = useState<'name' | 'agency'>('name')
+  const [suspectSort, setSuspectSort] = useState<'name' | 'agency'>('agency')
   const [suspectQuery, setSuspectQuery] = useState('')
   const [shareCode, setShareCode] = useState('')
   const [shareMsg, setShareMsg] = useState<string | null>(null)
@@ -175,19 +179,25 @@ export default function App() {
   }, [base, game.questions, game.manualEliminated, endgameStation, game.gameSize])
 
   // Answer-split preview from the Ask form: while one answer is picked, the map
-  // shows the board as if the hider had given it (Ask tab only, not in endgame).
+  // shows the board as if the hider had given it (Ask tab only). In endgame the
+  // board stays on the locked station and the answer shades its hiding zone.
+  const endgameRecords = useMemo(
+    () => game.questions.filter((q) => q.endgame && q.active && !q.vetoed && q.eliminates),
+    [game.questions],
+  )
   const [outcomeKey, setOutcomeKey] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<AnswerOutcome | null>(null)
-  const preview = tab === 'ask' && !endgameStation ? outcome : null
+  const preview = tab === 'ask' ? outcome : null
   const mapBoard = useMemo(() => {
     if (!preview) return { remaining, eliminated, records: game.questions }
+    if (endgameStation) return { remaining, eliminated, records: [preview.record, ...game.questions] }
     const keepIds = new Set(preview.keep.map((s) => s.id))
     return {
       remaining: preview.keep,
       eliminated: base.filter((s) => !keepIds.has(s.id)),
       records: [preview.record, ...game.questions],
     }
-  }, [preview, remaining, eliminated, base, game.questions])
+  }, [preview, remaining, eliminated, base, game.questions, endgameStation])
 
   const lines = useMemo(() => {
     const excluded = linesExcludedOn(game.dayType)
@@ -531,7 +541,11 @@ export default function App() {
             onToggleStar={toggleStar}
             onToggleEliminate={toggleManual}
             records={mapBoard.records}
-            preview={preview ? { key: preview.key, label: preview.label, left: preview.keep.length } : null}
+            preview={
+              preview
+                ? { key: preview.key, label: preview.label, left: preview.keep.length, zoneLeft: preview.zoneLeft }
+                : null
+            }
             onClearPreview={() => setOutcomeKey(null)}
             pickedPoints={pickedPoints}
             annotations={game.annotations}
@@ -595,6 +609,8 @@ export default function App() {
               onPreview={setLastClick}
               askGroupCounts={askGroupCounts}
               endgameActive={game.endgame != null}
+              endgameStation={endgameStation}
+              endgameRecords={endgameRecords}
               gameSize={game.gameSize}
               dayType={game.dayType}
               remaining={remaining}
@@ -650,11 +666,15 @@ export default function App() {
                       {q.eliminates && !q.vetoed && (
                         <button onClick={() => toggleActive(q.id)}>{q.active ? 'Disable' : 'Enable'}</button>
                       )}
-                      {q.eliminates && (
+                      {(q.eliminates || ENDGAME_TAG_ONLY_KINDS.has(q.kind)) && (
                         <button
                           className={q.endgame ? 'on' : ''}
                           onClick={() => toggleEndgame(q.id)}
-                          title="Endgame questions still eliminate map-wide (except sea level, a note until unmarked), but their shading is clipped to the hiding zone."
+                          title={
+                            q.eliminates
+                              ? 'Endgame questions still eliminate map-wide (except sea level, a note until unmarked), but their shading is clipped to the hiding zone.'
+                              : "Tags it as asked in the endgame. This question doesn't eliminate, so this only labels the history."
+                          }
                         >
                           {q.endgame ? 'Unmark endgame' : 'Mark endgame'}
                         </button>
@@ -694,7 +714,7 @@ export default function App() {
                   onChange={(e) => setSuspectSort(e.target.value as 'name' | 'agency')}
                 >
                   <option value="name">by name</option>
-                  <option value="agency">by agency → line</option>
+                  <option value="agency">by line (route order)</option>
                 </select>
               </div>
               <div className="searchbar">
