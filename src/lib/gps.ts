@@ -5,6 +5,13 @@ export type GpsStatus = 'idle' | 'locating' | 'error'
 
 export const GPS_AVAILABLE = typeof navigator !== 'undefined' && 'geolocation' in navigator
 
+const GPS_TIMEOUT_MS = 20000
+const LIVE_FIX_MAX_AGE_MS = 30000
+
+// Latest fix from the map's live locate-me watch, so "Use my location" can reuse
+// it instead of waiting on a second request while the watch is running.
+let liveFix: (GpsFix & { at: number }) | null = null
+
 function gpsErrorMessage(err: GeolocationPositionError): string {
   if (err.code === err.PERMISSION_DENIED) return 'Location permission denied — allow it in your browser settings.'
   if (err.code === err.TIMEOUT) return 'Timed out getting your location — try again.'
@@ -22,18 +29,37 @@ export function useGpsFix() {
       setError('This browser can’t share your location.')
       return
     }
+    if (liveFix && Date.now() - liveFix.at < LIVE_FIX_MAX_AGE_MS) {
+      setStatus('idle')
+      setError(null)
+      onFix(liveFix.p, liveFix.accuracyM)
+      return
+    }
     setStatus('locating')
     setError(null)
+    let done = false
+    const guard = setTimeout(() => {
+      if (done) return
+      done = true
+      setStatus('error')
+      setError('Timed out getting your location — try again.')
+    }, GPS_TIMEOUT_MS + 2000)
     navigator.geolocation.getCurrentPosition(
       (pos) => {
+        if (done) return
+        done = true
+        clearTimeout(guard)
         setStatus('idle')
         onFix({ lat: pos.coords.latitude, lon: pos.coords.longitude }, pos.coords.accuracy)
       },
       (err) => {
+        if (done) return
+        done = true
+        clearTimeout(guard)
         setStatus('error')
         setError(gpsErrorMessage(err))
       },
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
+      { enableHighAccuracy: true, timeout: GPS_TIMEOUT_MS, maximumAge: 10000 },
     )
   }, [])
 
@@ -67,12 +93,17 @@ export function useGpsWatch(active: boolean) {
     const id = navigator.geolocation.watchPosition(
       (pos) => {
         setError(null)
-        setFix({ p: { lat: pos.coords.latitude, lon: pos.coords.longitude }, accuracyM: pos.coords.accuracy })
+        const next = { p: { lat: pos.coords.latitude, lon: pos.coords.longitude }, accuracyM: pos.coords.accuracy }
+        liveFix = { ...next, at: Date.now() }
+        setFix(next)
       },
       (err) => setError(gpsErrorMessage(err)),
-      { enableHighAccuracy: true, timeout: 20000, maximumAge: 5000 },
+      { enableHighAccuracy: true, timeout: GPS_TIMEOUT_MS, maximumAge: 5000 },
     )
-    return () => navigator.geolocation.clearWatch(id)
+    return () => {
+      navigator.geolocation.clearWatch(id)
+      liveFix = null
+    }
   }, [active])
 
   return { fix, error }
