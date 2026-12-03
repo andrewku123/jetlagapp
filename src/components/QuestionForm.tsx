@@ -1,6 +1,6 @@
 import { useState, useEffect } from 'react'
 import type { LatLng, QuestionKind, QuestionRecord, Station, UnitSystem, DayType } from '../types'
-import { QUESTION_CATALOG, RADAR_OPTIONS, THERMOMETER_OPTIONS, questionGroupKey, scaleCards, thermometerTravelOk } from '../data/questions'
+import { QUESTION_CATALOG, RADAR_OPTIONS, THERMOMETER_OPTIONS, ENDGAME_TAG_ONLY_KINDS, questionGroupKey, scaleCards, thermometerTravelOk } from '../data/questions'
 import type { QuestionMeta } from '../data/questions'
 import { KM_PER_MILE, FEET_PER_METER, parseLatLng, formatDistance, haversineMiles } from '../lib/geo'
 import { QUESTION_POI_CATEGORIES, POI_COUNTS, poiCategoryLabel, poiCategoryLabelPlural, nearestPoi, nearestPoiMiles, TENTACLE_CATEGORIES, tentacleCategory, poisWithinRadius, poiKey, TENTACLE_OUTSIDE, TENTACLE_INSIDE, isTentacleRadarAnswer } from '../lib/poi'
@@ -329,6 +329,7 @@ export default function QuestionForm({
   // question, where they carve the border-straddling hiding zone. POI subjects
   // demote per-category (no in-play POI of that category).
   const endgameOnlyKind = ENDGAME_ELIMINATES_KINDS.has(kind)
+  const endgameTagOnly = ENDGAME_TAG_ONLY_KINDS.has(kind)
   const eliminatesEffective =
     meta.eliminates &&
     !LOG_ONLY_KINDS.has(kind) &&
@@ -1398,19 +1399,19 @@ export default function QuestionForm({
         <input type="text" value={note} onChange={(e) => setNote(e.target.value)} placeholder="optional" />
       </div>
 
-      {(eliminatesEffective || endgameOnlyKind || kind === 'photo') && (
+      {(eliminatesEffective || endgameOnlyKind || endgameTagOnly) && (
         <label
           className="endgame-check"
           title={
-            kind === 'photo'
-              ? "Tags the photo as asked in the endgame. Photos don't eliminate, so this only labels the history."
+            endgameTagOnly
+              ? "Tags it as asked in the endgame. This question doesn't eliminate, so this only labels the history."
               : 'Endgame questions still eliminate stations map-wide (except sea level, which is a note until unmarked, since real height is allowed in endgame), but their shading is clipped to the hiding zone to help pinpoint the hider inside it.'
           }
         >
           <input type="checkbox" checked={endgameFlag} onChange={(e) => setEndgameFlag(e.target.checked)} />
           <span className="endgame-text">
             Endgame question
-            <span className="muted">{kind === 'photo' ? 'tags it in the history' : 'shading clips to the hiding zone'}</span>
+            <span className="muted">{endgameTagOnly ? 'tags it in the history' : 'shading clips to the hiding zone'}</span>
           </span>
         </label>
       )}
