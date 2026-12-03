@@ -32,6 +32,9 @@ interface Props {
   // the station endgame is locked onto: the answer-split preview then reports
   // how much of its hiding zone each answer leaves, not stations
   endgameStation: Station | null
+  // endgame questions already logged (active, not vetoed): the preview counts
+  // what's left of the zone after them
+  endgameRecords: QuestionRecord[]
   // current game size — decides which photo cards are askable.
   gameSize: GameSize
   // weekday/weekend — lines that don't run today aren't in play for Metro Lines.
@@ -205,6 +208,7 @@ export default function QuestionForm({
   askGroupCounts,
   endgameActive,
   endgameStation,
+  endgameRecords,
   gameSize,
   dayType,
   remaining,
@@ -643,7 +647,7 @@ export default function QuestionForm({
   })()
   // The seeker's own picked answer doesn't change what the answers are.
   const splitKey = splitParams
-    ? `${kind}|${endgameFlag}|${zoneMi}|${endgameStation?.id ?? ''}|${JSON.stringify({ ...splitParams, answer: undefined })}`
+    ? `${kind}|${endgameFlag}|${zoneMi}|${endgameStation?.id ?? ''}|${endgameStation ? endgameRecords.map((r) => r.id + ':' + String(r.params.answer)).join(',') : ''}|${JSON.stringify({ ...splitParams, answer: undefined })}`
     : ''
   // Counted in slices off the render path; the last result stays up (dimmed)
   // while a changed question recounts, so an open map preview doesn't blink.
@@ -668,7 +672,7 @@ export default function QuestionForm({
     if (endgameStation) {
       const options = answerOptions(kind, splitParams)
       const timer = setTimeout(() =>
-        setSplit({ key, stations: remaining, outcomes: endgameZoneOutcomes(endgameStation, zoneMi, template, options) }),
+        setSplit({ key, stations: remaining, outcomes: endgameZoneOutcomes(endgameStation, zoneMi, template, options, endgameRecords) }),
       )
       return () => clearTimeout(timer)
     }
@@ -1376,7 +1380,7 @@ export default function QuestionForm({
                   ? 'counting…'
                   : `counting… ${Math.round((splitDone / remaining.length) * 100)}%`
                 : endgameStation
-                  ? 'share of the hiding zone left · tap to preview on the map'
+                  ? 'share of the remaining zone each keeps · tap to preview on the map'
                   : `${splitTotal} possible now · tap to preview on the map`}
             </span>
           </div>
@@ -1411,8 +1415,8 @@ export default function QuestionForm({
           {outcomes.length > 0 && zoneMode && (
             <div className={`split-verdict${worstZone > 0.99 ? ' none' : ''}`}>
               {worstZone > 0.99
-                ? 'Splits nothing: one answer keeps the whole zone.'
-                : `Worst case ${zoneLeftLabel(worstZone)} left.`}
+                ? 'Splits nothing: one answer keeps all of the remaining zone.'
+                : `Worst case keeps ${zoneLeftLabel(worstZone)}.`}
             </div>
           )}
           {outcomes.length > 0 && !zoneMode && (

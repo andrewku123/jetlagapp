@@ -191,9 +191,27 @@ describe('endgameZoneOutcomes', () => {
     expect(out.find((o) => o.key === 'no')!.zoneLeft).toBeCloseTo(1, 3)
   })
 
+  it('splits only what logged endgame questions left, adding up to 100%', () => {
+    // logged: not within 0.5 mi of the centre, so the inner quarter is gone
+    const prior: QuestionRecord = {
+      ...endgameTemplate,
+      id: 'prior',
+      params: { lat: st.lat, lon: st.lon, radiusMiles: 0.5, answer: 'no' },
+    }
+    // a radar covering half the zone: Yes keeps the 0.5–0.71 mi ring (1/4 of
+    // the zone, 1/3 of what's left), No the outer half (2/3 of what's left)
+    const params = { lat: st.lat, lon: st.lon, radiusMiles: Math.SQRT1_2, answer: 'yes' }
+    const out = endgameZoneOutcomes(st, 1, endgameTemplate, answerOptions('radar', params), [prior])
+    const yes = out.find((o) => o.key === 'yes')!
+    const no = out.find((o) => o.key === 'no')!
+    expect(yes.zoneLeft).toBeCloseTo(1 / 3, 1)
+    expect(no.zoneLeft).toBeCloseTo(2 / 3, 1)
+    expect(yes.zoneLeft! + no.zoneLeft!).toBeCloseTo(1, 2)
+  })
+
   it('labels small and large shares without rounding to 0% / 100%', () => {
-    expect(zoneLeftLabel(0.004)).toBe('<1% of zone')
-    expect(zoneLeftLabel(0.995)).toBe('>99% of zone')
-    expect(zoneLeftLabel(0.37)).toBe('37% of zone')
+    expect(zoneLeftLabel(0.004)).toBe('<1% of remaining')
+    expect(zoneLeftLabel(0.995)).toBe('>99% of remaining')
+    expect(zoneLeftLabel(0.37)).toBe('37% of remaining')
   })
 })

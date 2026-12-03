@@ -177,6 +177,10 @@ export default function App() {
   // Answer-split preview from the Ask form: while one answer is picked, the map
   // shows the board as if the hider had given it (Ask tab only). In endgame the
   // board stays on the locked station and the answer shades its hiding zone.
+  const endgameRecords = useMemo(
+    () => game.questions.filter((q) => q.endgame && q.active && !q.vetoed && q.eliminates),
+    [game.questions],
+  )
   const [outcomeKey, setOutcomeKey] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<AnswerOutcome | null>(null)
   const preview = tab === 'ask' ? outcome : null
@@ -602,6 +606,7 @@ export default function App() {
               askGroupCounts={askGroupCounts}
               endgameActive={game.endgame != null}
               endgameStation={endgameStation}
+              endgameRecords={endgameRecords}
               gameSize={game.gameSize}
               dayType={game.dayType}
               remaining={remaining}

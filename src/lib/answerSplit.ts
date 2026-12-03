@@ -2,6 +2,7 @@ import type { DayType, QuestionKind, QuestionRecord, Station } from '../types'
 import { applyFilters, stationPasses } from './elimination'
 import { poiKey, poisWithinRadius, TENTACLE_INSIDE, TENTACLE_OUTSIDE } from './poi'
 import { metroLinesWithinRadius } from './metroLines'
+import polygonClipping, { type MultiPolygon } from 'polygon-clipping'
 import { endgameClippedRegion, type LatLngMultiPolygon } from './questionRegions'
 import { circlePolygon } from './geo'
 
@@ -19,7 +20,8 @@ export interface AnswerOption {
 export interface AnswerOutcome extends AnswerOption {
   record: QuestionRecord
   keep: Station[]
-  // endgame only: share of the hiding zone this answer leaves clear (0..1)
+  // endgame only: share (0..1) of the zone still clear after the logged endgame
+  // questions that this answer keeps — the answers' shares add up to 1
   zoneLeft?: number
 }
 
@@ -138,7 +140,7 @@ function ringArea(ring: [number, number][], cosLat: number): number {
   return Math.abs(a) / 2
 }
 
-function multiArea(mp: LatLngMultiPolygon, cosLat: number): number {
+function multiArea(mp: LatLngMultiPolygon | MultiPolygon, cosLat: number): number {
   return mp.reduce(
     (sum, poly) => sum + poly.reduce((s, ring, k) => s + (k === 0 ? 1 : -1) * ringArea(ring, cosLat), 0),
     0,
@@ -154,22 +156,39 @@ export function endgameZoneOutcomes(
   zoneMi: number,
   template: Omit<QuestionRecord, 'params'>,
   options: AnswerOption[],
+  // endgame questions already logged: their cuts are already gone from the zone
+  prior: QuestionRecord[] = [],
 ): AnswerOutcome[] {
   const center = { lat: station.lat, lon: station.lon }
   const cosLat = Math.cos((center.lat * Math.PI) / 180)
   const disk = ringArea(circlePolygon(center, zoneMi).map((p) => [p.lat, p.lon] as [number, number]), cosLat)
+  const share = (cut: MultiPolygon) => (disk > 0 ? Math.min(1, Math.max(0, 1 - multiArea(cut, cosLat) / disk)) : 1)
+  const priorCut = unionAll(prior.map((r) => endgameClippedRegion(r, center, zoneMi)))
+  const zoneNow = share(priorCut)
   return options.map((o) => {
     const record: QuestionRecord = { ...template, params: o.params }
     const cut = endgameClippedRegion(record, center, zoneMi)
-    const zoneLeft = disk > 0 ? Math.min(1, Math.max(0, 1 - (cut ? multiArea(cut, cosLat) : 0) / disk)) : 1
-    return { ...o, record, keep: zoneLeft > 0.001 ? [station] : [], zoneLeft }
+    const left = cut ? share(unionAll([priorCut, cut])) : zoneNow
+    const zoneLeft = zoneNow > 0 ? Math.min(1, left / zoneNow) : 0
+    return { ...o, record, keep: left > 0.001 ? [station] : [], zoneLeft }
   })
 }
 
-// "37% of zone" style label for an endgame outcome's surviving share.
+function unionAll(parts: (LatLngMultiPolygon | MultiPolygon | null)[]): MultiPolygon {
+  const geoms = parts.filter((g): g is MultiPolygon => g != null && g.length > 0)
+  if (geoms.length === 0) return []
+  if (geoms.length === 1) return geoms[0]
+  try {
+    return polygonClipping.union(geoms[0], ...geoms.slice(1))
+  } catch {
+    return geoms[0]
+  }
+}
+
+// "37% of remaining" style label for an endgame outcome's share.
 export function zoneLeftLabel(zoneLeft: number): string {
   const pct = zoneLeft * 100
-  if (pct > 0 && pct < 1) return '<1% of zone'
-  if (pct < 100 && pct > 99) return '>99% of zone'
-  return `${Math.round(pct)}% of zone`
+  if (pct > 0 && pct < 1) return '<1% of remaining'
+  if (pct < 100 && pct > 99) return '>99% of remaining'
+  return `${Math.round(pct)}% of remaining`
 }

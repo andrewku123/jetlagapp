@@ -312,7 +312,7 @@ interface Props {
   onToggleEliminate: (id: string) => void
   records: QuestionRecord[]
   // an Ask-form answer being previewed: the board shows it as if answered
-  // (zoneLeft: endgame only, share of the hiding zone the answer leaves clear)
+  // (zoneLeft: endgame only, share of the remaining hiding zone the answer keeps)
   preview: { key: string; label: string; left: number; zoneLeft?: number } | null
   onClearPreview: () => void
   pickedPoints: { label: string; point: LatLng; color: string }[]
@@ -1626,7 +1626,7 @@ export default function MapView({
                 {preview.left === 0
                   ? 'impossible'
                   : endgameStation && preview.zoneLeft != null
-                    ? `${zoneLeftLabel(preview.zoneLeft)} left`
+                    ? `keeps ${zoneLeftLabel(preview.zoneLeft)}`
                     : `${preview.left} left`}
               </span>
               <button onClick={onClearPreview}>Clear</button>
