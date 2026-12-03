@@ -12,7 +12,7 @@ import { ELIGIBLE_HEADWAY_MIN } from './data/questionSets'
 import { castCurse, curseMultiplier, defaultHidingRadiusMi, hidingRadiusMi as effectiveRadiusMi, NO_CURSES } from './lib/hidingZone'
 import { formatDistance } from './lib/geo'
 import { sortAlongLine } from './lib/lineOrder'
-import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, curseUnmarkBlocked } from './data/questions'
+import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, curseUnmarkBlocked, ENDGAME_TAG_ONLY_KINDS } from './data/questions'
 import { POI_CATEGORIES, POI_BY_CATEGORY } from './lib/poi'
 import type { RenderPoi } from './lib/poi'
 import type { AnswerOutcome } from './lib/answerSplit'
@@ -654,11 +654,15 @@ export default function App() {
                       {q.eliminates && !q.vetoed && (
                         <button onClick={() => toggleActive(q.id)}>{q.active ? 'Disable' : 'Enable'}</button>
                       )}
-                      {q.eliminates && (
+                      {(q.eliminates || ENDGAME_TAG_ONLY_KINDS.has(q.kind)) && (
                         <button
                           className={q.endgame ? 'on' : ''}
                           onClick={() => toggleEndgame(q.id)}
-                          title="Endgame questions still eliminate map-wide (except sea level, a note until unmarked), but their shading is clipped to the hiding zone."
+                          title={
+                            q.eliminates
+                              ? 'Endgame questions still eliminate map-wide (except sea level, a note until unmarked), but their shading is clipped to the hiding zone.'
+                              : "Tags it as asked in the endgame. This question doesn't eliminate, so this only labels the history."
+                          }
                         >
                           {q.endgame ? 'Unmark endgame' : 'Mark endgame'}
                         </button>

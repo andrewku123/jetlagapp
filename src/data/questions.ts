@@ -30,6 +30,10 @@ export function thermometerTravelOk(actualMiles: number, chosenMiles: number, cu
   return actualMiles >= chosenMiles
 }
 
+// Log-only kinds that can still be tagged as asked in the endgame: the tag only
+// labels the history, since they never eliminate.
+export const ENDGAME_TAG_ONLY_KINDS: ReadonlySet<QuestionKind> = new Set<QuestionKind>(['photo', 'inside-floor'])
+
 // A curse thermometer shorter than its distance's minimum travel couldn't have
 // been a real question, so it can't be unmarked into one (delete it instead).
 export function curseUnmarkBlocked(q: Pick<QuestionRecord, 'kind' | 'params' | 'curse' | 'vetoed'>): boolean {
