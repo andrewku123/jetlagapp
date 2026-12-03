@@ -75,12 +75,13 @@ describe('curse info — not a question for rewards or repeats', () => {
 })
 
 describe('thermometerTravelOk — minimum A→B travel', () => {
-  it('requires the chosen distance, less a small tolerance', () => {
+  it('requires the full chosen distance, with no tolerance', () => {
     expect(thermometerTravelOk(0.5, 0.5)).toBe(true)
-    expect(thermometerTravelOk(0.41, 0.5)).toBe(true)
-    expect(thermometerTravelOk(0.3, 0.5)).toBe(false)
-    expect(thermometerTravelOk(2.8, 3)).toBe(false)
-    expect(thermometerTravelOk(2.86, 3)).toBe(true)
+    expect(thermometerTravelOk(0.51, 0.5)).toBe(true)
+    expect(thermometerTravelOk(0.48, 0.5)).toBe(false)
+    expect(thermometerTravelOk(0.41, 0.5)).toBe(false)
+    expect(thermometerTravelOk(2.86, 3)).toBe(false)
+    expect(thermometerTravelOk(3, 3)).toBe(true)
   })
   it('has no minimum for curse info (a curse move shorter than 0.5 mi still counts)', () => {
     expect(thermometerTravelOk(0.2, 0.5, true)).toBe(true)
