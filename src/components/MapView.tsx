@@ -35,6 +35,7 @@ import { describeRecord } from '../lib/describe'
 import { stationColor, isMultiSystem, linesExcludedOn } from '../lib/style'
 import { bisectorPolyline, bisectorHalfPlane, circlePolygon, haversineMiles, formatDistance, formatElevation, parseLatLng } from '../lib/geo'
 import { RADAR_OPTIONS } from '../data/questions'
+import { zoneLeftLabel } from '../lib/answerSplit'
 import { playAreaData, transitLinesData as transitData, MAP_CENTER, MAP_ZOOM } from '../data/regions'
 
 // Touch devices have no fine pointer, so the small station dots are hard to tap.
@@ -311,7 +312,8 @@ interface Props {
   onToggleEliminate: (id: string) => void
   records: QuestionRecord[]
   // an Ask-form answer being previewed: the board shows it as if answered
-  preview: { key: string; label: string; left: number } | null
+  // (zoneLeft: endgame only, share of the remaining hiding zone the answer keeps)
+  preview: { key: string; label: string; left: number; zoneLeft?: number } | null
   onClearPreview: () => void
   pickedPoints: { label: string; point: LatLng; color: string }[]
   annotations: Annotation[]
@@ -1607,21 +1609,29 @@ export default function MapView({
         )}
       </div>
 
-      {preview && !endgameStation && (
-        <div className="endgame-banner preview-banner">
-          <span>
-            <b>Preview:</b> if “{preview.label}”, {preview.left} left
-          </span>
-          <button onClick={onClearPreview}>Clear</button>
-        </div>
-      )}
-
-      {endgameStation && (
-        <div className="endgame-banner">
-          <span>
-            <b>Endgame:</b> {endgameStation.name}
-          </span>
-          <button onClick={onExitEndgame}>Exit</button>
+      {(endgameStation || preview) && (
+        <div className="map-banners">
+          {endgameStation && (
+            <div className="endgame-banner">
+              <span>
+                <b>Endgame:</b> {endgameStation.name}
+              </span>
+              <button onClick={onExitEndgame}>Exit</button>
+            </div>
+          )}
+          {preview && (
+            <div className="endgame-banner preview-banner">
+              <span>
+                <b>Preview:</b> if “{preview.label}”,{' '}
+                {preview.left === 0
+                  ? 'impossible'
+                  : endgameStation && preview.zoneLeft != null
+                    ? `keeps ${zoneLeftLabel(preview.zoneLeft)}`
+                    : `${preview.left} left`}
+              </span>
+              <button onClick={onClearPreview}>Clear</button>
+            </div>
+          )}
         </div>
       )}
 

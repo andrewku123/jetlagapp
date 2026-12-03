@@ -14,7 +14,7 @@ import { cityAt, inPlayArea, NO_CITY_LABEL } from '../lib/cities'
 import { zipAt } from '../lib/zip'
 import { usgsGroundElevationM } from '../lib/usgsElevation'
 import { PHOTO, type GameSize } from '../data/questionSets'
-import { answerOptions, answerOutcomesSliced, worstCaseLeft, type AnswerOutcome } from '../lib/answerSplit'
+import { answerOptions, answerOutcomesSliced, endgameZoneOutcomes, worstCaseLeft, zoneLeftLabel, type AnswerOutcome } from '../lib/answerSplit'
 import { HAS_AIRPORTS, LOG_ONLY_KINDS, ENDGAME_ELIMINATES_KINDS, MULTI_STATE } from '../data/regions'
 
 interface Props {
@@ -29,6 +29,12 @@ interface Props {
   // whether the seeker is currently in the endgame phase (a hiding zone is
   // locked). Used to default the "Endgame question" checkbox on.
   endgameActive: boolean
+  // the station endgame is locked onto: the answer-split preview then reports
+  // how much of its hiding zone each answer leaves, not stations
+  endgameStation: Station | null
+  // endgame questions already logged (active, not vetoed): the preview counts
+  // what's left of the zone after them
+  endgameRecords: QuestionRecord[]
   // current game size — decides which photo cards are askable.
   gameSize: GameSize
   // weekday/weekend — lines that don't run today aren't in play for Metro Lines.
@@ -201,6 +207,8 @@ export default function QuestionForm({
   onPreview,
   askGroupCounts,
   endgameActive,
+  endgameStation,
+  endgameRecords,
   gameSize,
   dayType,
   remaining,
@@ -623,7 +631,9 @@ export default function QuestionForm({
   // set up before the hider picks a place, so their params are built here
   // rather than by buildParams (which wants the chosen answer).
   const splitParams = ((): Record<string, unknown> | null => {
-    if (!eliminatesEffective || endgameActive) return null
+    if (!eliminatesEffective) return null
+    // in endgame only endgame-flagged questions shade the hiding zone
+    if (endgameActive && (!endgameStation || !endgameFlag)) return null
     if (kind === 'tentacle') {
       const tc = tentacleCategory(tentCat)
       if (!center || !tc) return null
@@ -638,7 +648,7 @@ export default function QuestionForm({
   })()
   // The seeker's own picked answer doesn't change what the answers are.
   const splitKey = splitParams
-    ? `${kind}|${endgameFlag}|${zoneMi}|${JSON.stringify({ ...splitParams, answer: undefined })}`
+    ? `${kind}|${endgameFlag}|${zoneMi}|${endgameStation?.id ?? ''}|${endgameStation ? endgameRecords.map((r) => r.id + ':' + String(r.params.answer)).join(',') : ''}|${JSON.stringify({ ...splitParams, answer: undefined })}`
     : ''
   // Counted in slices off the render path; the last result stays up (dimmed)
   // while a changed question recounts, so an open map preview doesn't blink.
@@ -660,10 +670,17 @@ export default function QuestionForm({
     }
     const key = splitKey
     setSplitDone(0)
+    if (endgameStation) {
+      const options = answerOptions(kind, splitParams)
+      const timer = setTimeout(() =>
+        setSplit({ key, stations: remaining, outcomes: endgameZoneOutcomes(endgameStation, zoneMi, template, options, endgameRecords) }),
+      )
+      return () => clearTimeout(timer)
+    }
     return answerOutcomesSliced(remaining, template, answerOptions(kind, splitParams), zoneMi, setSplitDone, (outcomes) =>
       setSplit({ key, stations: remaining, outcomes }),
     )
-    // splitKey covers kind, params, endgame flag and zone
+    // splitKey covers kind, params, endgame flag, zone and endgame station
   }, [splitKey, remaining])
   const outcomes = splitParams ? split?.outcomes ?? [] : []
   const splitStale = !!splitParams && (split?.key !== splitKey || split?.stations !== remaining)
@@ -689,6 +706,8 @@ export default function QuestionForm({
   }, [outcomeKey, formAnswerKey, outcomes, onOutcomeKey])
   useEffect(() => onOutcomePreview(shownOutcome), [shownOutcome, onOutcomePreview])
   const worst = worstCaseLeft(outcomes)
+  const zoneMode = !!endgameStation && outcomes.some((o) => o.zoneLeft != null)
+  const worstZone = outcomes.reduce((m, o) => Math.max(m, o.zoneLeft ?? 0), 0)
   // with many answers (tentacles), the impossible ones fold into one line
   const listed = outcomes.length > 2 ? outcomes.filter((o) => o.keep.length > 0) : outcomes
   const impossibleCount = outcomes.length - listed.length
@@ -1358,12 +1377,16 @@ export default function QuestionForm({
             If the hider answers…{' '}
             <span className="muted">
               {splitStale
-                ? `counting… ${Math.round((splitDone / remaining.length) * 100)}%`
-                : `${splitTotal} possible now · tap to preview on the map`}
+                ? endgameStation
+                  ? 'counting…'
+                  : `counting… ${Math.round((splitDone / remaining.length) * 100)}%`
+                : endgameStation
+                  ? 'share of the remaining zone each keeps · tap to preview on the map'
+                  : `${splitTotal} possible now · tap to preview on the map`}
             </span>
           </div>
           {listed.map((o) => {
-            const pct = (o.keep.length / splitTotal) * 100
+            const pct = zoneMode ? (o.zoneLeft ?? 0) * 100 : (o.keep.length / splitTotal) * 100
             const on = o.key === outcomeKey
             return (
               <button
@@ -1377,14 +1400,27 @@ export default function QuestionForm({
               >
                 <span className="split-label">{o.label}</span>
                 <span className="split-bar"><span style={{ width: `${pct}%` }} /></span>
-                <span className="split-count">{o.keep.length === 0 ? 'impossible' : `${o.keep.length} left`}</span>
+                <span className="split-count">
+                  {o.keep.length === 0
+                    ? 'impossible'
+                    : zoneMode && o.zoneLeft != null
+                      ? zoneLeftLabel(o.zoneLeft)
+                      : `${o.keep.length} left`}
+                </span>
               </button>
             )
           })}
           {impossibleCount > 0 && (
             <div className="split-more muted">+{impossibleCount} other answer{impossibleCount > 1 ? 's' : ''} impossible (0 left)</div>
           )}
-          {outcomes.length > 0 && (
+          {outcomes.length > 0 && zoneMode && (
+            <div className={`split-verdict${worstZone > 0.99 ? ' none' : ''}`}>
+              {worstZone > 0.99
+                ? 'Splits nothing: one answer keeps all of the remaining zone.'
+                : `Worst case keeps ${zoneLeftLabel(worstZone)}.`}
+            </div>
+          )}
+          {outcomes.length > 0 && !zoneMode && (
             <div className={`split-verdict${worst === splitTotal ? ' none' : ''}`}>
               {worst === splitTotal
                 ? `Splits nothing: one answer keeps all ${splitTotal}.`

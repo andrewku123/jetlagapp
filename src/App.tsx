@@ -179,19 +179,25 @@ export default function App() {
   }, [base, game.questions, game.manualEliminated, endgameStation, game.gameSize])
 
   // Answer-split preview from the Ask form: while one answer is picked, the map
-  // shows the board as if the hider had given it (Ask tab only, not in endgame).
+  // shows the board as if the hider had given it (Ask tab only). In endgame the
+  // board stays on the locked station and the answer shades its hiding zone.
+  const endgameRecords = useMemo(
+    () => game.questions.filter((q) => q.endgame && q.active && !q.vetoed && q.eliminates),
+    [game.questions],
+  )
   const [outcomeKey, setOutcomeKey] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<AnswerOutcome | null>(null)
-  const preview = tab === 'ask' && !endgameStation ? outcome : null
+  const preview = tab === 'ask' ? outcome : null
   const mapBoard = useMemo(() => {
     if (!preview) return { remaining, eliminated, records: game.questions }
+    if (endgameStation) return { remaining, eliminated, records: [preview.record, ...game.questions] }
     const keepIds = new Set(preview.keep.map((s) => s.id))
     return {
       remaining: preview.keep,
       eliminated: base.filter((s) => !keepIds.has(s.id)),
       records: [preview.record, ...game.questions],
     }
-  }, [preview, remaining, eliminated, base, game.questions])
+  }, [preview, remaining, eliminated, base, game.questions, endgameStation])
 
   const lines = useMemo(() => {
     const excluded = linesExcludedOn(game.dayType)
@@ -537,7 +543,11 @@ export default function App() {
             onToggleStar={toggleStar}
             onToggleEliminate={toggleManual}
             records={mapBoard.records}
-            preview={preview ? { key: preview.key, label: preview.label, left: preview.keep.length } : null}
+            preview={
+              preview
+                ? { key: preview.key, label: preview.label, left: preview.keep.length, zoneLeft: preview.zoneLeft }
+                : null
+            }
             onClearPreview={() => setOutcomeKey(null)}
             pickedPoints={pickedPoints}
             annotations={game.annotations}
@@ -601,6 +611,8 @@ export default function App() {
               onPreview={setLastClick}
               askGroupCounts={askGroupCounts}
               endgameActive={game.endgame != null}
+              endgameStation={endgameStation}
+              endgameRecords={endgameRecords}
               gameSize={game.gameSize}
               dayType={game.dayType}
               remaining={remaining}
