@@ -972,7 +972,6 @@ export default function App() {
             <p>
               <strong>Save this round for review?</strong>
             </p>
-            <p className="hint">Don't save if you were only testing questions; nothing is kept or uploaded.</p>
             <button className="primary" onClick={() => finishReset(true)}>
               Save and reset
             </button>
