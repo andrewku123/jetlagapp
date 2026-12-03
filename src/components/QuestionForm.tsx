@@ -2,7 +2,7 @@ import { useState, useEffect } from 'react'
 import type { LatLng, QuestionKind, QuestionRecord, Station, UnitSystem, DayType } from '../types'
 import { QUESTION_CATALOG, RADAR_OPTIONS, THERMOMETER_OPTIONS, ENDGAME_TAG_ONLY_KINDS, questionGroupKey, scaleCards, thermometerTravelOk } from '../data/questions'
 import type { QuestionMeta } from '../data/questions'
-import { KM_PER_MILE, FEET_PER_METER, parseLatLng, formatDistance, haversineMiles } from '../lib/geo'
+import { KM_PER_MILE, FEET_PER_METER, parseLatLng, formatDistance, formatDistanceBound, haversineMiles } from '../lib/geo'
 import { QUESTION_POI_CATEGORIES, POI_COUNTS, poiCategoryLabel, poiCategoryLabelPlural, nearestPoi, nearestPoiMiles, TENTACLE_CATEGORIES, tentacleCategory, poisWithinRadius, poiKey, TENTACLE_OUTSIDE, TENTACLE_INSIDE, isTentacleRadarAnswer } from '../lib/poi'
 import { metroLinesWithinRadius, metroLineDistanceMiles, METRO_TENTACLE_RADIUS_MI } from '../lib/metroLines'
 import { MEASURE_FEATURE_KEYS, AVAILABLE_MEASURE_FEATURE_KEYS, featurePolylines, MEASURE_FEATURE_LABELS, measureFeatureNoun, distanceToFeatureMiles } from '../lib/measureFeatures'
@@ -367,7 +367,7 @@ export default function QuestionForm({
         const actualMiles = haversineMiles(ptA, ptB)
         if (!thermometerTravelOk(actualMiles, tMiles, curseFlag && !vetoed))
           return (
-            `Start A and end B are only ${formatDistance(actualMiles, units)} apart, but a ${formatDistance(tMiles, units)} thermometer needs a travel of at least ${formatDistance(tMiles, units)}. ` +
+            `Start A and end B are only ${formatDistanceBound(actualMiles, units, 'floor')} apart, but a ${formatDistance(tMiles, units)} thermometer needs a travel of at least ${formatDistanceBound(tMiles, units, 'ceil')}. ` +
             `Move A/B farther apart, or pick a shorter thermometer.`
           )
         params = { fromLat: ptA.lat, fromLon: ptA.lon, toLat: ptB.lat, toLon: ptB.lon, thermometerMiles: tMiles, answer: hotcold }
@@ -922,9 +922,9 @@ export default function QuestionForm({
             const ok = meets || (curseFlag && Number.isFinite(chosen) && chosen > 0)
             return (
               <p className={`blurb poi-readout${ok ? '' : ' warn'}`}>
-                A↔B distance: <b>{formatDistance(actual, units)}</b>
+                A↔B distance: <b>{meets ? formatDistance(actual, units) : formatDistanceBound(actual, units, 'floor')}</b>
                 {Number.isFinite(chosen) && chosen > 0 && (
-                  <> {meets ? `✓ meets the ${formatDistance(chosen, units)} thermometer` : ok ? '✓ curse info: no minimum travel' : `⚠ must be at least ${formatDistance(chosen, units)}`}</>
+                  <> {meets ? `✓ meets the ${formatDistance(chosen, units)} thermometer` : ok ? '✓ curse info: no minimum travel' : `⚠ must be at least ${formatDistanceBound(chosen, units, 'ceil')}`}</>
                 )}
               </p>
             )
