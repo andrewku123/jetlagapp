@@ -103,6 +103,7 @@ export default function App() {
   // collapse behind a ⚙ button so the topbar stays one compact row
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
+  const [resetAsk, setResetAsk] = useState(false)
   const [suspectSort, setSuspectSort] = useState<'name' | 'agency'>('agency')
   const [suspectQuery, setSuspectQuery] = useState('')
   const [shareCode, setShareCode] = useState('')
@@ -357,12 +358,15 @@ export default function App() {
     const drop = new Set(ids)
     setManual(game.manualEliminated.filter((id) => !drop.has(id)))
   }
-  // Rounds are played back to back, so starting a new one saves the old one for
-  // the postgame review before clearing it.
+  // Rounds are played back to back, so Reset asks whether the old one is kept for
+  // the postgame review (a real round) or thrown away (testing during hiding time).
   function resetGame() {
-    const empty = isEmptyBoard(game)
-    if (!confirm(empty ? 'Clear all questions, eliminations and notes?' : 'Start a new round? This one is saved for review.')) return
-    if (!empty) {
+    if (isEmptyBoard(game)) finishReset(false)
+    else setResetAsk(true)
+  }
+  function finishReset(save: boolean) {
+    setResetAsk(false)
+    if (save) {
       saveRound(game)
       void flushUploads()
     }
@@ -982,6 +986,20 @@ export default function App() {
           )}
         </aside>
       </div>
+      {resetAsk && (
+        <div className="reset-ask" role="dialog" aria-modal="true" onClick={() => setResetAsk(false)}>
+          <div className="reset-ask-box" onClick={(e) => e.stopPropagation()}>
+            <p>
+              <strong>Save this round for review?</strong>
+            </p>
+            <button className="primary" onClick={() => finishReset(true)}>
+              Save and reset
+            </button>
+            <button onClick={() => finishReset(false)}>Don't save, just reset</button>
+            <button onClick={() => setResetAsk(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }
