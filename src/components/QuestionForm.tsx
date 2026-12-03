@@ -151,14 +151,14 @@ function CoordPicker({
   const [text, setText] = useState('')
   const [err, setErr] = useState(false)
   const gps = useGpsFix()
-  function apply(raw = text) {
+  function apply(raw = text, keepText = false) {
     const p = parseLatLng(raw)
     if (!p) {
       setErr(true)
       return
     }
     setErr(false)
-    setText('')
+    if (!keepText) setText('')
     setPoint(p)
     onPreview(p)
   }
@@ -192,7 +192,7 @@ function CoordPicker({
             gps.locate((p) => {
               const t = formatGpsFix(p)
               setText(t)
-              apply(t)
+              apply(t, true)
             })
           }
         >
