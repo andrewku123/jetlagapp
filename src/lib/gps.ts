@@ -7,6 +7,8 @@ export const GPS_AVAILABLE = typeof navigator !== 'undefined' && 'geolocation' i
 
 const GPS_TIMEOUT_MS = 20000
 const LIVE_FIX_MAX_AGE_MS = 30000
+const ONE_SHOT_HIGH_MS = 10000
+const ONE_SHOT_COARSE_MS = 15000
 
 // Latest fix from the map's live locate-me watch, so "Use my location" can reuse
 // it instead of waiting on a second request while the watch is running.
@@ -18,7 +20,7 @@ function gpsErrorMessage(err: GeolocationPositionError): string {
   return 'Couldn’t get your location.'
 }
 
-/** One-shot high-accuracy GPS fix for filling a "lat, lon" box. */
+/** One GPS fix for filling a "lat, lon" box (high accuracy, coarse fallback). */
 export function useGpsFix() {
   const [status, setStatus] = useState<GpsStatus>('idle')
   const [error, setError] = useState<string | null>(null)
@@ -37,30 +39,53 @@ export function useGpsFix() {
     }
     setStatus('locating')
     setError(null)
-    let done = false
-    const guard = setTimeout(() => {
-      if (done) return
-      done = true
-      setStatus('error')
-      setError('Timed out getting your location — try again.')
-    }, GPS_TIMEOUT_MS + 2000)
-    navigator.geolocation.getCurrentPosition(
-      (pos) => {
-        if (done) return
-        done = true
-        clearTimeout(guard)
-        setStatus('idle')
-        onFix({ lat: pos.coords.latitude, lon: pos.coords.longitude }, pos.coords.accuracy)
-      },
-      (err) => {
-        if (done) return
-        done = true
-        clearTimeout(guard)
+    // Take the first reading from a watch rather than getCurrentPosition: some
+    // desktop browsers never answer a one-shot request but do feed a watch. If a
+    // high-accuracy reading doesn't arrive, fall back to a coarse, recent one.
+    let watchId: number | null = null
+    let finished = false
+    const stopWatch = () => {
+      if (watchId !== null) navigator.geolocation.clearWatch(watchId)
+      watchId = null
+    }
+    const finish = (fn: () => void) => {
+      if (finished) return
+      finished = true
+      clearTimeout(guard)
+      stopWatch()
+      fn()
+    }
+    const guard = setTimeout(
+      () => finish(() => {
         setStatus('error')
-        setError(gpsErrorMessage(err))
-      },
-      { enableHighAccuracy: true, timeout: GPS_TIMEOUT_MS, maximumAge: 10000 },
+        setError('Timed out getting your location — try again.')
+      }),
+      ONE_SHOT_HIGH_MS + ONE_SHOT_COARSE_MS + 2000,
     )
+    const attempt = (highAccuracy: boolean) => {
+      watchId = navigator.geolocation.watchPosition(
+        (pos) =>
+          finish(() => {
+            setStatus('idle')
+            onFix({ lat: pos.coords.latitude, lon: pos.coords.longitude }, pos.coords.accuracy)
+          }),
+        (err) => {
+          if (highAccuracy && err.code !== err.PERMISSION_DENIED) {
+            stopWatch()
+            attempt(false)
+            return
+          }
+          finish(() => {
+            setStatus('error')
+            setError(gpsErrorMessage(err))
+          })
+        },
+        highAccuracy
+          ? { enableHighAccuracy: true, timeout: ONE_SHOT_HIGH_MS, maximumAge: 10000 }
+          : { enableHighAccuracy: false, timeout: ONE_SHOT_COARSE_MS, maximumAge: 60000 },
+      )
+    }
+    attempt(true)
   }, [])
 
   return { status, error, locate }
