@@ -343,7 +343,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .answer-popup strong { display: block; font-size: 13px; line-height: 1.3; }
 .answer-popup-sub { color: #57606a; font-size: 11px; margin-top: 3px; }
 
-.endgame-banner { position: absolute; top: 10px; left: 52px; z-index: 1000; max-width: calc(100% - 240px); display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #dcfce7; color: #14532d; border: 1px solid #16a34a; border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,.25); font-size: 13px; }
+.map-banners { position: absolute; top: 10px; left: 52px; z-index: 1000; max-width: calc(100% - 240px); display: flex; flex-direction: column; align-items: flex-start; gap: 8px; pointer-events: none; }
+.endgame-banner { pointer-events: auto; display: flex; align-items: center; gap: 10px; padding: 6px 10px; background: #dcfce7; color: #14532d; border: 1px solid #16a34a; border-radius: 10px; box-shadow: 0 4px 14px rgba(0,0,0,.25); font-size: 13px; }
 .endgame-banner button { flex: none; font-size: 12px; padding: 3px 10px; border: 1px solid #16a34a; background: #fff; color: #14532d; border-radius: 4px; cursor: pointer; }
 
 .legend h3 { margin: 6px 0; font-size: 13px; }
@@ -499,5 +500,3 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .split-verdict.none { color: #f0b72f; }
 .preview-banner { background: #dbeafe; color: #1e3a8a; border-color: #2f81f7; }
 .preview-banner button { border-color: #2f81f7; color: #1e3a8a; }
-/* stacked under the endgame banner when previewing in endgame */
-.preview-banner.below-endgame { top: 48px; }

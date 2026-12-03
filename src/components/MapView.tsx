@@ -1609,26 +1609,29 @@ export default function MapView({
         )}
       </div>
 
-      {preview && (
-        <div className={`endgame-banner preview-banner${endgameStation ? ' below-endgame' : ''}`}>
-          <span>
-            <b>Preview:</b> if “{preview.label}”,{' '}
-            {preview.left === 0
-              ? 'impossible'
-              : endgameStation && preview.zoneLeft != null
-                ? `${zoneLeftLabel(preview.zoneLeft)} left`
-                : `${preview.left} left`}
-          </span>
-          <button onClick={onClearPreview}>Clear</button>
-        </div>
-      )}
-
-      {endgameStation && (
-        <div className="endgame-banner">
-          <span>
-            <b>Endgame:</b> {endgameStation.name}
-          </span>
-          <button onClick={onExitEndgame}>Exit</button>
+      {(endgameStation || preview) && (
+        <div className="map-banners">
+          {endgameStation && (
+            <div className="endgame-banner">
+              <span>
+                <b>Endgame:</b> {endgameStation.name}
+              </span>
+              <button onClick={onExitEndgame}>Exit</button>
+            </div>
+          )}
+          {preview && (
+            <div className="endgame-banner preview-banner">
+              <span>
+                <b>Preview:</b> if “{preview.label}”,{' '}
+                {preview.left === 0
+                  ? 'impossible'
+                  : endgameStation && preview.zoneLeft != null
+                    ? `${zoneLeftLabel(preview.zoneLeft)} left`
+                    : `${preview.left} left`}
+              </span>
+              <button onClick={onClearPreview}>Clear</button>
+            </div>
+          )}
         </div>
       )}
 
