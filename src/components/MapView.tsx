@@ -332,6 +332,8 @@ interface Props {
   pois: RenderPoi[]
   stationView: 'normal' | 'faded' | 'hidden'
   dayType: DayType
+  // changing it refits the map to the remaining stations, as on first load
+  viewResetKey: number
 }
 
 // length each side of the midpoint that a drawn line / bisector is extended (mi)
@@ -499,14 +501,17 @@ function MapFit({
   endgame,
   radiusMi,
   previewKey,
+  resetKey,
 }: {
   remaining: Station[]
   endgame: Station | null
   radiusMi: number
   previewKey: string | null
+  resetKey: number
 }) {
   const map = useMap()
   const didInit = useRef(false)
+  const lastReset = useRef(resetKey)
   const lastEndgame = useRef<string | null>(null)
   const lastPreview = useRef<string | null>(null)
   const lastPreviewFit = useRef('')
@@ -552,13 +557,17 @@ function MapFit({
     if (remaining.map((s) => s.id).join(',') !== lastPreviewFit.current) fitPreview(remaining)
   }, [previewKey, remaining, endgame, fitPreview])
   useEffect(() => {
+    if (resetKey !== lastReset.current) {
+      lastReset.current = resetKey
+      didInit.current = false
+    }
     if (didInit.current) return
     const target = fitTarget(remaining, endgame, radiusMi)
     if (!target) return
     didInit.current = true
     lastEndgame.current = endgame?.id ?? null
     applyFit(map, target)
-  }, [map, remaining, endgame, radiusMi])
+  }, [map, remaining, endgame, radiusMi, resetKey])
   useEffect(() => {
     const id = endgame?.id ?? null
     if (id === lastEndgame.current) return
@@ -1094,6 +1103,7 @@ export default function MapView({
   pois,
   stationView,
   dayType,
+  viewResetKey,
 }: Props) {
   const [tool, setTool] = useState<DrawTool>('select')
   // the toolbar collapses to a single 🧰 button so it barely covers the map while
@@ -1652,6 +1662,7 @@ export default function MapView({
           endgame={endgameStation}
           radiusMi={hidingRadiusMi}
           previewKey={preview ? preview.key : null}
+          resetKey={viewResetKey}
         />
         <MapFocus target={focusTarget} radiusMi={hidingRadiusMi} />
         <MapFocusPoi target={poiFocus} />

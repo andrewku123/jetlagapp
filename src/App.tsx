@@ -93,6 +93,8 @@ function groupByAgencyLine(list: Station[]): AgencyGroup[] {
 export default function App() {
   const [game, setGame] = useState<GameState>(() => loadGame())
   const [lastClick, setLastClick] = useState<LatLng | null>(null)
+  // bumped by Reset: remounts the Ask form (clearing its draft) and refits the map
+  const [resetCount, setResetCount] = useState(0)
   const [tab, setTab] = useState<Tab>('ask')
   const [showEliminated, setShowEliminated] = useState(true)
   const [satellite, setSatellite] = useState(false)
@@ -366,6 +368,8 @@ export default function App() {
     }
     setOutcomeKey(null)
     setOutcome(null)
+    setLastClick(null)
+    setResetCount((n) => n + 1)
     setGame({ ...emptyGame })
   }
 
@@ -558,6 +562,7 @@ export default function App() {
             onClearAnnotations={clearAnnotations}
             endgameStation={endgameStation}
             hidingRadiusMi={hidingRadiusMi}
+            viewResetKey={resetCount}
             stripes={stripes}
             focusTarget={focusTarget}
             poiFocus={poiFocus}
@@ -601,6 +606,7 @@ export default function App() {
           <div className="panel" style={tab === 'ask' ? undefined : { display: 'none' }}>
             <p className="hint">Paste coordinates (lat, lon) for each seeker location — most accurate. Clicking the map drops a point you can fall back on.</p>
             <QuestionForm
+              key={resetCount}
               lastClick={lastClick}
               units={game.units}
               lines={lines}
