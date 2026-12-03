@@ -93,6 +93,8 @@ function groupByAgencyLine(list: Station[]): AgencyGroup[] {
 export default function App() {
   const [game, setGame] = useState<GameState>(() => loadGame())
   const [lastClick, setLastClick] = useState<LatLng | null>(null)
+  // bumped by Reset: remounts the Ask form (clearing its draft) and refits the map
+  const [resetCount, setResetCount] = useState(0)
   const [tab, setTab] = useState<Tab>('ask')
   const [showEliminated, setShowEliminated] = useState(true)
   const [satellite, setSatellite] = useState(false)
@@ -364,6 +366,10 @@ export default function App() {
       saveRound(game)
       void flushUploads()
     }
+    setOutcomeKey(null)
+    setOutcome(null)
+    setLastClick(null)
+    setResetCount((n) => n + 1)
     setGame({ ...emptyGame })
   }
 
@@ -556,6 +562,7 @@ export default function App() {
             onClearAnnotations={clearAnnotations}
             endgameStation={endgameStation}
             hidingRadiusMi={hidingRadiusMi}
+            viewResetKey={resetCount}
             stripes={stripes}
             focusTarget={focusTarget}
             poiFocus={poiFocus}
@@ -599,6 +606,7 @@ export default function App() {
           <div className="panel" style={tab === 'ask' ? undefined : { display: 'none' }}>
             <p className="hint">Tap 📍 Use my location to fill each seeker location from your phone’s GPS, or paste coordinates (lat, lon). Clicking the map drops a point you can fall back on.</p>
             <QuestionForm
+              key={resetCount}
               lastClick={lastClick}
               units={game.units}
               lines={lines}
