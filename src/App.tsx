@@ -597,7 +597,7 @@ export default function App() {
               current question selection and its params survive a tab switch —
               e.g. leaving "Measuring — Zoo" for POI and back keeps it selected. */}
           <div className="panel" style={tab === 'ask' ? undefined : { display: 'none' }}>
-            <p className="hint">Paste coordinates (lat, lon) for each seeker location — most accurate. Clicking the map drops a point you can fall back on.</p>
+            <p className="hint">Tap 📍 Use my location to fill each seeker location from your phone’s GPS, or paste coordinates (lat, lon). Clicking the map drops a point you can fall back on.</p>
             <QuestionForm
               lastClick={lastClick}
               units={game.units}
