@@ -358,6 +358,8 @@ export default function App() {
       saveRound(game)
       void flushUploads()
     }
+    setOutcomeKey(null)
+    setOutcome(null)
     setGame({ ...emptyGame })
   }
 
