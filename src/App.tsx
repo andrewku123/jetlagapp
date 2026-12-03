@@ -361,7 +361,7 @@ export default function App() {
   // Rounds are played back to back, so Reset asks whether the old one is kept for
   // the postgame review (a real round) or thrown away (testing during hiding time).
   function resetGame() {
-    if (isEmptyBoard(game)) setGame({ ...emptyGame })
+    if (isEmptyBoard(game)) finishReset(false)
     else setResetAsk(true)
   }
   function finishReset(save: boolean) {
