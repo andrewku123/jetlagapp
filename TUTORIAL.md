@@ -302,7 +302,7 @@ Helpful behaviors:
   from another map is rejected.
 - Use **Disable** instead of Delete if you suspect you mis-entered an answer and
   want to compare the board with/without it.
-- **Reset** clears the board — only use it to start a brand-new round. The old round is saved for review first.
+- **Reset** clears the board — only use it to start a brand-new round. It asks whether to save the old round for review; pick **Don't save** if you were only testing questions (e.g. during the hiding period).
 - **Press the curse button the moment Prosperous/Tiny Home is played.** Each
   question keeps the zone size it was logged with, so questions logged before a
   late +50% could wrongly eliminate the hider's station.
