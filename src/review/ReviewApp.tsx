@@ -296,10 +296,28 @@ const fromLocalInput = (v: string) => {
   return t
 }
 
+// The open round, replay time and tab live in the URL hash so a reload stays put.
+function readHash() {
+  const p = new URLSearchParams(location.hash.slice(1))
+  const t = Number(p.get('t'))
+  const tab = p.get('tab')
+  return {
+    round: p.get('round'),
+    t: p.get('t') !== null && Number.isFinite(t) ? t : undefined,
+    tab: tab === 'timeline' || tab === 'setup' || tab === 'cleanup' ? (tab as Tab) : undefined,
+  }
+}
+
+function writeHash(params: Record<string, string>) {
+  const hash = new URLSearchParams(params).toString()
+  history.replaceState(history.state, '', hash ? `#${hash}` : location.pathname + location.search)
+}
+
 export default function ReviewApp() {
   const [rounds, setRounds] = useState<ReviewRound[]>(() => mergeRounds(loadSavedRounds(), [], loadLocalSetups()))
   const [status, setStatus] = useState<string>('Loading saved rounds…')
-  const [openId, setOpenId] = useState<string | null>(null)
+  const [openId, setOpenId] = useState<string | null>(() => readHash().round)
+  const [loaded, setLoaded] = useState(false)
   const [liveEmpty, setLiveEmpty] = useState(() => isEmptyBoard(loadGame()))
 
   const refresh = useCallback(async () => {
@@ -314,6 +332,7 @@ export default function ReviewApp() {
       setRounds(mergeRounds(local, [], loadLocalSetups()))
       setStatus("Couldn't reach the review server: showing rounds saved on this phone.")
     }
+    setLoaded(true)
   }, [])
 
   useEffect(() => {
@@ -322,6 +341,11 @@ export default function ReviewApp() {
 
   const labels = useMemo(() => roundLabels(rounds), [rounds])
   const open = rounds.find((r) => r.id === openId) ?? null
+
+  useEffect(() => {
+    if (openId === null) writeHash({})
+    else if (loaded && !open) setOpenId(null)
+  }, [openId, loaded, open])
 
   function saveLastRound() {
     if (!confirm('Save the board on this phone as a round and clear it?')) return
@@ -349,6 +373,13 @@ export default function ReviewApp() {
       />
     )
   }
+
+  if (openId && !loaded)
+    return (
+      <div className="review-home">
+        <p className="hint">Loading round…</p>
+      </div>
+    )
 
   return (
     <div className="review-home">
@@ -418,7 +449,11 @@ function RoundView({
   onBack: () => void
   onSaved: (r: ReviewSetup) => void
 }) {
-  const [tab, setTab] = useState<Tab>('timeline')
+  const [initial] = useState(() => {
+    const h = readHash()
+    return h.round === round.id ? h : { t: undefined, tab: undefined }
+  })
+  const [tab, setTab] = useState<Tab>(initial.tab ?? 'timeline')
   const [setup, setSetup] = useState<ReviewSetup>(
     () =>
       round.review ?? {
@@ -485,7 +520,8 @@ function RoundView({
 
   const first = events[0]?.at ?? round.savedAt
   const last = events[events.length - 1]?.at ?? round.savedAt
-  const [t, setT] = useState(last)
+  const [t, setT] = useState(initial.t ?? last)
+  useEffect(() => writeHash({ round: round.id, t: String(t), tab }), [round.id, t, tab])
   const asked = useMemo(
     () => events.filter((e): e is Extract<TimelineEvent, { kind: 'question' }> => e.kind === 'question'),
     [events],
