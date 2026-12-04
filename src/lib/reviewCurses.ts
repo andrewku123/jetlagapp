@@ -12,6 +12,8 @@ export interface ReviewCurse {
   clearAt?: string[] // station ids the seekers believed would work then
   hindsightAt?: string[] // places learned later: a side note, never minutes lost
   fromStation?: string // where the seekers were when it was cast
+  clearStation?: string // where it was cleared
+  clearSpot?: LatLng // or the exact spot, since it can be cleared anywhere
 }
 
 export interface ClearTrip {
@@ -26,6 +28,39 @@ export const curseMinutes = (c: ReviewCurse) => Math.max(0, Math.round((c.endAt 
 // The curse whose window overlaps the stretch from `from` to `to`, if any.
 export function curseOver(curses: ReviewCurse[], from: number, to: number): ReviewCurse | null {
   return curses.find((c) => c.endAt > c.startAt && from < c.endAt && to > c.startAt) ?? null
+}
+
+// Where the curse was cleared: the exact spot, else the entered station.
+export function clearedAt(c: ReviewCurse, stations: Station[]): LatLng | null {
+  if (c.clearSpot) return c.clearSpot
+  const st = c.clearStation ? stations.find((s) => s.id === c.clearStation) : undefined
+  return st ? { lat: st.lat, lon: st.lon } : null
+}
+
+// "lat, lon" as pasted from a map app.
+export function parseSpot(text: string): LatLng | null {
+  const m = text.trim().match(/^(-?\d+(?:\.\d+)?)\s*[,\s]\s*(-?\d+(?:\.\d+)?)$/)
+  if (!m) return null
+  const lat = Number(m[1])
+  const lon = Number(m[2])
+  return Math.abs(lat) <= 90 && Math.abs(lon) <= 180 ? { lat, lon } : null
+}
+
+// Where a stretch of play from `from` to `to` can be ranked from. With no curse in
+// it, from the start (spot null: the previous question's). A curse cuts it, but if
+// the stretch runs past the last clear and that clear's place is known, the rest
+// is ranked from there. Null when it's all curse time.
+export function resumeAfterCurse(
+  curses: ReviewCurse[],
+  from: number,
+  to: number,
+  stations: Station[],
+): { at: number; spot: LatLng | null; curse?: ReviewCurse } | null {
+  const hit = curses.filter((c) => c.endAt > c.startAt && from < c.endAt && to > c.startAt)
+  if (!hit.length) return { at: from, spot: null }
+  const last = hit.reduce((a, b) => (b.endAt > a.endAt ? b : a))
+  const spot = clearedAt(last, stations)
+  return spot && last.endAt <= to ? { at: last.endAt, spot, curse: last } : null
 }
 
 // Where the seekers were when the curse was cast: the entered station, else the
