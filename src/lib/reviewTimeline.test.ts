@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { emptyGame } from './storage'
-import { buildTimeline, remainingAt } from './reviewTimeline'
+import { askTimes, buildTimeline, remainingAt, scheduleMismatch } from './reviewTimeline'
 import type { GameState, QuestionRecord, Station } from '../types'
 
 const st = (id: string): Station => ({ id, name: id, lat: 37.8, lon: -122.27 }) as unknown as Station
@@ -42,5 +42,32 @@ describe('review timeline', () => {
 
   it('drops unticked questions', () => {
     expect(buildTimeline(base, game, new Set(['q1']))).toHaveLength(4)
+  })
+})
+
+describe('ask times', () => {
+  const at = (id: string, kind: string, createdAt: number, askedAt?: number) =>
+    ({ id, kind, createdAt, askedAt, params: {} }) as unknown as QuestionRecord
+  const min = 60_000
+  it('assumes one answer window before the log, photos by game size', () => {
+    const qs = [at('r', 'radar', 100 * min), at('p', 'photo', 130 * min)]
+    expect([...askTimes(qs, 'medium').values()]).toEqual([95 * min, 120 * min])
+    expect(askTimes(qs, 'large').get('p')).toBe(110 * min)
+  })
+  it('keeps recorded and edited times, and never goes before the previous ask', () => {
+    const qs = [at('a', 'radar', 100 * min, 90 * min), at('b', 'photo', 102 * min), at('c', 'radar', 110 * min)]
+    const t = askTimes(qs, 'small', { c: 108 * min })
+    expect([t.get('a'), t.get('b'), t.get('c')]).toEqual([90 * min, 92 * min, 108 * min])
+    expect(askTimes([at('x', 'radar', 100 * min), at('y', 'photo', 103 * min)], 'large').get('y')).toBe(95 * min)
+  })
+})
+
+describe('scheduleMismatch', () => {
+  it('counts beating the estimate by up to max(3 min, 20%), flags more', () => {
+    expect(scheduleMismatch(13, 16)).toBe(false)
+    expect(scheduleMismatch(13, 10)).toBe(false)
+    expect(scheduleMismatch(13, 9)).toBe(true)
+    expect(scheduleMismatch(37, 30)).toBe(false)
+    expect(scheduleMismatch(37, 29)).toBe(true)
   })
 })
