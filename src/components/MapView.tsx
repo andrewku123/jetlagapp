@@ -1705,7 +1705,7 @@ export default function MapView({
               <span>
                 <b>Endgame:</b> {endgameStation.name}
               </span>
-              <button onClick={onExitEndgame}>Exit</button>
+              {!readOnly && <button onClick={onExitEndgame}>Exit</button>}
             </div>
           )}
           {preview && (
