@@ -25,7 +25,7 @@ import {
 } from '../lib/reviewRounds'
 import { asActive, askTimes, buildTimeline, scheduleMismatch, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
 import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, rideOnTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
-import { curseMinutes, curseOrigin, curseOver, fastestClear, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
+import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import type { LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -61,6 +61,7 @@ interface Travel {
   took: number
   via: string
   onBoard: string[]
+  afterCurse?: string // counted from where this curse was cleared, at the clear
 }
 
 function useNetwork(): NetworkFile | null | 'none' {
@@ -97,7 +98,8 @@ function timetables(net: NetworkFile) {
 }
 
 // Fastest transit time between consecutive question spots, against how long it
-// took. A stretch that overlaps a curse is curse time, and anything from the
+// took. A stretch that overlaps a curse is curse time (unless where it was cleared
+// is known: then from there, at the clear), and anything from the
 // endgame start on is endgame; neither gets a comparison. Nor does the trip to a
 // randomized question: the seekers moved to ask a different one.
 function travelBetweenQuestions(
@@ -123,19 +125,22 @@ function travelBetweenQuestions(
     if (!here) continue
     const { spot } = here
     if (endgameAt !== undefined && q.createdAt >= endgameAt) break
-    if (prev && !randomized.has(q.id) && !curseOver(curses, leftAt(prev.q), askedAt(q))) {
-      const { tt, sec } = day(leftAt(prev.q))
+    const resume = prev && !randomized.has(q.id) ? resumeAfterCurse(curses, leftAt(prev.q), askedAt(q), STATIONS) : null
+    if (prev && resume) {
+      const from = resume.spot ?? prev.spot
+      const aboard = resume.spot ? undefined : prev.onBoard
+      const { tt, sec } = day(resume.at)
       if (tt) {
         let secs: number
         let legs: Leg[]
-        if (prev.onBoard) {
+        if (aboard) {
           // Already aboard: they ride on from the nearest station, on any train
           // that left it up to 3 min before they asked.
-          const quick = rideOnTrip(tt, prev.spot, spot, sec)
+          const quick = rideOnTrip(tt, from, spot, sec)
           secs = quick.secs
           legs = quick.legs
         } else {
-          const a = earliestArrivals(tt, prev.spot, sec)
+          const a = earliestArrivals(tt, from, sec)
           const best = arrivalAt(tt, a, spot)
           secs = best.at - sec
           legs = best.station < 0 ? [] : legsTo(tt, a, best.station)
@@ -143,9 +148,10 @@ function travelBetweenQuestions(
         const rides = legs.flatMap((l) => (l.kind === 'ride' ? [l.route] : []))
         out.set(q.id, {
           fastest: Math.round(secs / 60),
-          took: Math.max(0, Math.round((askedAt(q) - leftAt(prev.q)) / 60_000)),
+          took: Math.max(0, Math.round((askedAt(q) - resume.at) / 60_000)),
           via: rides.length ? rides.join(' → ') : 'walking',
-          onBoard: [prev.onBoard, here.onBoard].filter((n): n is string => !!n),
+          onBoard: [aboard, here.onBoard].filter((n): n is string => !!n),
+          afterCurse: resume.curse ? resume.curse.name || 'the curse' : undefined,
         })
       }
     }
@@ -154,13 +160,14 @@ function travelBetweenQuestions(
   return out
 }
 
-// Each question whose stretch since the previous one overlaps a curse.
+// Each question whose stretch since the previous one is cut by a curse and can't
+// be ranked from where it was cleared.
 function cursedQuestions(questions: QuestionRecord[], curses: ReviewCurse[], startAt?: number): Map<string, ReviewCurse> {
   const out = new Map<string, ReviewCurse>()
   let prev = startAt
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
     const c = prev === undefined ? null : curseOver(curses, prev, q.createdAt)
-    if (c) out.set(q.id, c)
+    if (c && prev !== undefined && !resumeAfterCurse(curses, prev, q.createdAt, STATIONS)) out.set(q.id, c)
     prev = q.createdAt
   }
   return out
@@ -874,7 +881,7 @@ function TimelineRow({
       </div>
       {travel && (
         <div className="hint">
-          Fastest from last spot: {travel.fastest} min ({travel.via}) · took {travel.took} min
+          Fastest from {travel.afterCurse ? `where ${travel.afterCurse} was cleared` : 'last spot'}: {travel.fastest} min ({travel.via}) · took {travel.took} min
           {travel.onBoard.length > 0 && ` · asked on a train, counted from ${travel.onBoard.join(' and ')}`}
           {scheduleMismatch(travel.fastest, travel.took) ? (
             <span className="tag">schedule mismatch, not counted</span>
@@ -965,6 +972,25 @@ function PlaceList({ ids, options, onChange }: { ids: string[]; options: Station
   )
 }
 
+// "lat, lon" text box; keeps what's typed until it parses, blank clears it.
+function SpotInput({ value, onChange }: { value?: LatLng; onChange: (v?: LatLng) => void }) {
+  const [text, setText] = useState(value ? `${value.lat}, ${value.lon}` : '')
+  const bad = text.trim() !== '' && !parseSpot(text)
+  return (
+    <input
+      value={text}
+      placeholder="lat, lon"
+      aria-invalid={bad}
+      title={bad ? 'Use "lat, lon", e.g. 37.7749, -122.4194' : undefined}
+      onChange={(e) => {
+        setText(e.target.value)
+        const spot = parseSpot(e.target.value)
+        if (spot || !e.target.value.trim()) onChange(spot ?? undefined)
+      }}
+    />
+  )
+}
+
 // Curses entered after the game: a window is all that's needed; places are optional.
 function CurseEditor({
   curses,
@@ -990,8 +1016,9 @@ function CurseEditor({
     <div className="review-curses">
       <h3>Curses</h3>
       <p className="hint">
-        The window between cast and cleared is curse time: nothing in it is ranked. Places where it could be cleared are
-        optional; with them, the trip is checked against the fastest one. Hindsight places are only a side note.
+        The window between cast and cleared is curse time: nothing in it is ranked. With where it was cleared, the trip
+        from there to the next question is ranked again. Places where it could be cleared are optional; with them, the
+        trip is checked against the fastest one. Hindsight places are only a side note.
       </p>
       {curses.map((c, i) => (
         <div key={c.id} className="review-curse">
@@ -1007,6 +1034,15 @@ function CurseEditor({
             <label>Cleared</label>
             <input type="datetime-local" value={toLocalInput(c.endAt)} onChange={(e) => set(c.id, { endAt: fromLocalInput(e.target.value) ?? c.endAt })} />
           </div>
+          <div className="row">
+            <label>Cleared at</label>
+            <StationSelect value={c.clearStation} options={options} onChange={(v) => set(c.id, { clearStation: v })} />
+          </div>
+          <div className="row">
+            <label>Or exact spot</label>
+            <SpotInput value={c.clearSpot} onChange={(v) => set(c.id, { clearSpot: v })} />
+          </div>
+          <p className="hint">Paste "lat, lon" if it wasn't cleared at a station; it wins over the station.</p>
           <div className="row">
             <label>Seekers were at</label>
             <StationSelect value={c.fromStation} options={options} onChange={(v) => set(c.id, { fromStation: v })} />

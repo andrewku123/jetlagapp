@@ -641,3 +641,7 @@ span.station-chip-name { padding: 6px 4px 6px 10px; font-size: 13px; }
 .reset-ask-box p { margin: 0; }
 .reset-ask-box button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 10px; margin-top: 0; cursor: pointer; }
 .reset-ask-box button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+
+.review-curse input[aria-invalid='true'] {
+  border-color: #e5534b;
+}
