@@ -555,17 +555,18 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   background: none; border: 0; color: var(--text); padding: 0 0 8px; cursor: pointer; text-align: left;
 }
 .station-pick { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 6px; }
-.station-pick .suspect-search { width: 100%; padding: 6px 26px 6px 8px; font-size: 14px; }
+.station-pick .suspect-search { width: 100%; padding: 6px 26px 6px 8px; font-size: 13px; }
 .qform .search-clear { background: transparent; border: 0; color: var(--muted); padding: 2px 6px; font-size: 12px; }
 .qform .search-clear:hover { color: var(--text); }
 .station-list { list-style: none; margin: 0; padding: 0; max-height: 220px; overflow-y: auto; border: 1px solid var(--line); border-radius: 8px; background: var(--panel2); }
-.station-list li button { display: block; width: 100%; text-align: left; padding: 9px 10px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); cursor: pointer; font-size: 14px; }
+.station-list li button { display: block; width: 100%; text-align: left; padding: 7px 10px; background: none; border: 0; border-bottom: 1px solid var(--line); color: var(--text); cursor: pointer; font-size: 13px; }
 .station-list li:last-child button { border-bottom: 0; }
 .station-list li button.on { background: var(--accent); color: #fff; }
 .station-list li.hint { padding: 9px 10px; }
+.station-list .hint { font-size: 11px; }
 .station-done { align-self: flex-end; padding: 4px 10px; border-radius: 8px; background: var(--panel2); color: var(--text); border: 1px solid var(--line); cursor: pointer; font-size: 12px; }
 .station-chip { display: inline-flex; align-items: center; gap: 0; border: 1px solid var(--accent); border-radius: 999px; overflow: hidden; max-width: 100%; }
-.station-chip button { background: none; border: 0; color: var(--text); padding: 6px 10px; cursor: pointer; font-size: 14px; }
+.station-chip button { background: none; border: 0; color: var(--text); padding: 6px 10px; cursor: pointer; font-size: 13px; }
 .station-chip-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .station-chip-x { color: var(--muted) !important; padding-left: 4px !important; }
 .review-full { flex: 1; width: auto; border-left: 0; }
