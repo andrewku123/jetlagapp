@@ -1195,10 +1195,12 @@ function AddQuestion({
   onAdd: (q: QuestionRecord) => void
 }) {
   const [open, setOpen] = useState(false)
-  const [time, setTime] = useState('')
+  const lastLogged = game.questions.reduce((m, q) => Math.max(m, q.createdAt), 0)
+  const startValue = lastLogged && pacificTime(lastLogged).date === date ? toLocalInput(lastLogged) : `${date}T12:00`
+  const [logged, setLogged] = useState(startValue)
   const [from, setFrom] = useState<string>()
   const [outcome, setOutcome] = useState<string | null>(null)
-  const at = time ? fromLocalInput(`${date}T${time}`) : undefined
+  const at = logged ? fromLocalInput(logged) : undefined
   const spot = from ? options.find((s) => s.id === from) : undefined
   const counts = useMemo(() => askGroupCounts(game.questions.filter((q) => at === undefined || q.createdAt < at)), [game.questions, at])
   const lines = useMemo(() => {
@@ -1217,7 +1219,7 @@ function AddQuestion({
       <div className="qform review-times">
         <div className="row">
           <label>Logged</label>
-          <input type="time" value={time} onChange={(e) => setTime(e.target.value)} />
+          <input type="datetime-local" value={logged} onChange={(e) => setLogged(e.target.value)} />
         </div>
         <div className="row">
           <label>Asked from</label>
@@ -1231,10 +1233,10 @@ function AddQuestion({
         units={game.units}
         lines={lines}
         onSubmit={(r) => {
-          if (at === undefined) return alert('Set the logged time first.')
+          if (at === undefined) return alert('Set the logged date and time first.')
           onAdd({ ...r, createdAt: at, zoneMi: hidingRadiusMi(game.gameSize) })
           setOpen(false)
-          setTime('')
+          setLogged(startValue)
           setFrom(undefined)
         }}
         onPreview={noop}
