@@ -60,7 +60,7 @@ function travelSpot(q: QuestionRecord, onTrain: Set<string>): { spot: LatLng; on
 }
 
 interface Travel {
-  fastest: number // minutes, leaving the previous spot when its answer came in
+  fastest: number // minutes, leaving the previous spot when its answer came in (or when asked, if they left early)
   took: number
   via: string
   onBoard: string[]
@@ -111,11 +111,13 @@ function travelBetweenQuestions(
   asked: Map<string, number>,
   endgameAt?: number,
   randomized: Set<string> = new Set(),
+  leftEarly: Set<string> = new Set(),
 ): Map<string, Travel> {
-  // Seekers move on once the previous answer is in (when it was logged), and the
+  // Seekers move on once the previous answer is in (when it was logged), or as
+  // soon as they asked if they left before the answer or asked from a train; the
   // trip ends when the next question is asked.
   const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
-  const leftAt = (q: QuestionRecord) => q.createdAt
+  const leftAt = (q: QuestionRecord) => (leftEarly.has(q.id) || onTrain.has(q.id) ? askedAt(q) : q.createdAt)
   const out = new Map<string, Travel>()
   const day = timetables(net)
   let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null
@@ -386,10 +388,11 @@ function RoundView({
   const curses = useMemo(() => setup.curses ?? [], [setup.curses])
   const onTrain = useMemo(() => new Set(setup.onTrain ?? []), [setup.onTrain])
   const randomized = useMemo(() => new Set(setup.randomized ?? []), [setup.randomized])
+  const leftEarly = useMemo(() => new Set(setup.leftEarly ?? []), [setup.leftEarly])
   const askAt = useMemo(() => askTimes(game.questions, game.gameSize, setup.askedAt), [game.questions, game.gameSize, setup.askedAt])
   const travel = useMemo(
-    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized) : new Map<string, Travel>()),
-    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized],
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly],
   )
   const cursed = useMemo(() => cursedQuestions(questions, curses, setup.startAt), [questions, curses, setup.startAt])
   const trips = useMemo(
@@ -551,7 +554,7 @@ function RoundView({
             <div className="panel">
               <p className="hint">
                 Move ranks (#X of N, minutes slower than best) aren't in yet. Each question shows the fastest transit time
-                from the previous question's spot, timed from when its answer came in to when the next question was asked. Tap a row to replay the map to that moment.
+                from the previous question's spot, timed from when its answer came in (or when it was asked, if you left before the answer or asked from a train) to when the next question was asked. Tap a row to replay the map to that moment.
               </p>
               {standIn && (
                 <p className="hint">
@@ -634,7 +637,7 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
+              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "left before the answer" when you moved on right after asking: the next trip then starts at the ask time (always so for "asked on a train"). Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
               <AddQuestion
                 game={game}
                 date={setup.gameDate ?? pacificTime(round.savedAt).date}
@@ -697,6 +700,20 @@ function RoundView({
                           asked on a train
                         </label>
                       )}
+                      <label className="chk review-train">
+                        <input
+                          type="checkbox"
+                          checked={leftEarly.has(q.id) || onTrain.has(q.id)}
+                          disabled={onTrain.has(q.id)}
+                          onChange={(e) => {
+                            const next = new Set(leftEarly)
+                            if (e.target.checked) next.add(q.id)
+                            else next.delete(q.id)
+                            edit({ leftEarly: [...next] })
+                          }}
+                        />
+                        left before the answer
+                      </label>
                       <div className="qform review-times">
                       <div className="row">
                         <label>Logged</label>
