@@ -531,6 +531,7 @@ function RoundView({
     return { ...round.game, questions }
   }, [round.game, setup.loggedAt, setup.added])
   const [saveMsg, setSaveMsg] = useState('')
+  const [showReach, setShowReach] = useState(false)
   const excluded = useMemo(() => new Set(setup.excluded ?? []), [setup.excluded])
   const base = useMemo(() => STATIONS.filter((s) => s.headwayMin[game.dayType] <= ELIGIBLE_HEADWAY_MIN), [game.dayType])
   const events = useMemo(() => buildTimeline(base, game, excluded, setup.hiderStation), [base, game, excluded, setup.hiderStation])
@@ -568,6 +569,14 @@ function RoundView({
     const { tt, sec } = timetables(net)(leave)
     return tt ? { leave, ids: hiderReach(tt, from, sec, cutoffMin) } : null
   }, [net, setup.startAt, setup.startStation, setup.startSpot, game.gameSize, cutoffMin])
+  const reachCount = reach ? base.filter((b) => reach.ids.has(b.id)).length : 0
+  const reachToggle = (text: string) =>
+    reach && (
+      <label className="chk">
+        <input type="checkbox" checked={showReach} onChange={(e) => setShowReach(e.target.checked)} />
+        {text}
+      </label>
+    )
   // Only hand cross-outs before the first question are judged: after that the
   // answers can explain them.
   const firstQuestionAt = game.questions[0]?.createdAt ?? Infinity
@@ -693,6 +702,7 @@ function RoundView({
             stationView="normal"
             dayType={game.dayType}
             readOnly
+            reachable={showReach && reach ? reach.ids : undefined}
           />
         </div>
         )}
@@ -728,6 +738,7 @@ function RoundView({
           </nav>
           {tab === 'timeline' && (
             <div className="panel">
+              {reachToggle(`Ring the ${reachCount} stations the hider could reach in ${cutoffMin} min`)}
               {standIn && (
                 <p className="hint">
                   This game day isn't in the saved timetable, so times use the published schedule for {standIn} (same
@@ -807,9 +818,10 @@ function RoundView({
               </div>
               <p className="hint">
                 {reach
-                  ? `Hider could reach ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min, leaving at ${clock(reach.leave)}.`
+                  ? `Hider could reach ${reachCount} of ${base.length} stations in ${cutoffMin} min, leaving at ${clock(reach.leave)}.`
                   : 'Set seekers released and the start station (or exact start) to check hand cross-outs against where the hider could have got to.'}
               </p>
+              {reachToggle('Ring them on the Timeline map')}
               <div className="row">
                 <label>Endgame started</label>
                 <input type="datetime-local" value={toLocalInput(setup.endgameStartAt)} onChange={(e) => edit({ endgameStartAt: fromLocalInput(e.target.value) })} />
