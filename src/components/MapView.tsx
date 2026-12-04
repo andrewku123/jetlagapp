@@ -335,9 +335,13 @@ interface Props {
   dayType: DayType
   // review page: no drawing tools or station actions
   readOnly?: boolean
+  // review page: station ids ringed as reachable by the hider
+  reachable?: Set<string>
   // changing it refits the map to the remaining stations, as on first load
   viewResetKey: number
 }
+
+const REACH_RING = { color: '#111827', weight: 2, fill: false }
 
 // length each side of the midpoint that a drawn line / bisector is extended (mi)
 const LINE_LENGTH_MI = 60
@@ -1154,6 +1158,7 @@ export default function MapView({
   stationView,
   dayType,
   readOnly = false,
+  reachable,
   viewResetKey,
 }: Props) {
   const [tool, setTool] = useState<DrawTool>('select')
@@ -1867,6 +1872,21 @@ export default function MapView({
             </Fragment>
           )
         })}
+
+        {reachable &&
+          stationRenderer &&
+          [...remaining, ...(showEliminated ? eliminated : [])]
+            .filter((st) => reachable.has(st.id))
+            .map((st) => (
+              <CircleMarker
+                key={`reach-${st.id}`}
+                center={[st.lat, st.lon]}
+                radius={10}
+                interactive={false}
+                renderer={stationRenderer ?? undefined}
+                pathOptions={REACH_RING}
+              />
+            ))}
 
         <StripeRenderer onChange={setStripeRenderer} />
         {/* stripes mode: solid = no station centred here can be the hider's

@@ -305,6 +305,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .qactions button.on { background: #0f3d24; color: #6ee7a8; border-color: #16a34a; }
 .qform label.endgame-check { display: flex; align-items: flex-start; gap: 8px; width: auto; margin-top: 10px; font-size: 13px; color: var(--text); cursor: pointer; }
 .qform label.endgame-check input { flex: none; margin: 2px 0 0; }
+.qform label.chk { width: auto; font-size: 13px; }
+.reach-chk { margin-bottom: 10px; }
 .endgame-check .endgame-text { display: flex; flex-direction: column; line-height: 1.35; }
 .endgame-check .muted { color: var(--muted); font-size: 12px; }
 .qlist li.vetoed { border-color: #6b2a2a; }
