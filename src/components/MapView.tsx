@@ -341,7 +341,7 @@ interface Props {
   viewResetKey: number
 }
 
-const REACH_RING = { color: '#7c3aed', weight: 2.5, fill: false }
+const REACH_RING = { color: '#7c3aed', weight: 2, opacity: 0.85, fill: false }
 
 // length each side of the midpoint that a drawn line / bisector is extended (mi)
 const LINE_LENGTH_MI = 60
@@ -1881,7 +1881,7 @@ export default function MapView({
               <CircleMarker
                 key={`reach-${st.id}`}
                 center={[st.lat, st.lon]}
-                radius={10}
+                radius={8}
                 interactive={false}
                 renderer={stationRenderer ?? undefined}
                 pathOptions={REACH_RING}
