@@ -566,9 +566,9 @@ function RoundView({
     const from = setup.startSpot ?? (s ? { lat: s.lat, lon: s.lon } : null)
     if (!from) return null
     const leave = setup.startAt - SIZE_PARAMS[game.gameSize].hidingPeriodMin * 60_000
-    const { tt, sec } = timetables(net)(leave)
+    const { tt, sec } = timetables(net, live)(leave)
     return tt ? { leave, ids: hiderReach(tt, from, sec, cutoffMin) } : null
-  }, [net, setup.startAt, setup.startStation, setup.startSpot, game.gameSize, cutoffMin])
+  }, [net, live, setup.startAt, setup.startStation, setup.startSpot, game.gameSize, cutoffMin])
   const reachCount = reach ? base.filter((b) => reach.ids.has(b.id)).length : 0
   const reachToggle = (text: string) =>
     reach && (
