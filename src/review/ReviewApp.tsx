@@ -357,7 +357,8 @@ const fromLocalInput = (v: string) => {
   return t
 }
 
-// The open round, replay time and tab live in the URL hash so a reload stays put.
+// The open round, replay time and whether the edit page is open live in the
+// URL hash so a reload stays put.
 function readHash() {
   const p = new URLSearchParams(location.hash.slice(1))
   const t = Number(p.get('t'))
@@ -365,7 +366,7 @@ function readHash() {
   return {
     round: p.get('round'),
     t: p.get('t') !== null && Number.isFinite(t) ? t : undefined,
-    tab: tab === 'timeline' || tab === 'setup' || tab === 'cleanup' ? (tab as Tab) : undefined,
+    editing: p.get('edit') === '1' || tab === 'setup' || tab === 'cleanup',
   }
 }
 
@@ -497,8 +498,6 @@ export default function ReviewApp() {
   )
 }
 
-type Tab = 'timeline' | 'setup' | 'cleanup'
-
 function RoundView({
   round,
   label,
@@ -512,9 +511,10 @@ function RoundView({
 }) {
   const [initial] = useState(() => {
     const h = readHash()
-    return h.round === round.id ? h : { t: undefined, tab: undefined }
+    // a round nobody has set up yet opens on the edit page
+    return h.round === round.id ? h : { t: undefined, editing: !round.review }
   })
-  const [tab, setTab] = useState<Tab>(initial.tab ?? 'timeline')
+  const [editing, setEditing] = useState(initial.editing)
   const [setup, setSetup] = useState<ReviewSetup>(
     () =>
       round.review ?? {
@@ -604,7 +604,7 @@ function RoundView({
   const first = events[0]?.at ?? round.savedAt
   const last = events[events.length - 1]?.at ?? round.savedAt
   const [t, setT] = useState(initial.t ?? last)
-  useEffect(() => writeHash({ round: round.id, t: String(t), tab }), [round.id, t, tab])
+  useEffect(() => writeHash({ round: round.id, t: String(t), ...(editing ? { edit: '1' } : {}) }), [round.id, t, editing])
   const asked = useMemo(
     () => events.filter((e): e is Extract<TimelineEvent, { kind: 'question' }> => e.kind === 'question'),
     [events],
@@ -644,6 +644,11 @@ function RoundView({
     onSaved(setup)
     setSaveMsg(ok ? 'Saved for everyone.' : round.remote ? "Saved on this phone; couldn't reach the server." : 'Saved on this phone.')
   }
+  // Done saves any unsaved edits before going back to the timeline.
+  async function done() {
+    if (!saveMsg) await save()
+    setEditing(false)
+  }
   const stationOptions = useMemo(() => [...base].sort((a, b) => a.name.localeCompare(b.name)), [base])
 
   return (
@@ -653,12 +658,17 @@ function RoundView({
           ← Rounds
         </button>
         <div className="brand">{label}</div>
-        <div className="counts">
-          <strong>{remaining.length}</strong> of {base.length} at {clock(t)}
-        </div>
+        {!editing && (
+          <div className="counts">
+            <strong>{remaining.length}</strong> of {base.length} at {clock(t)}
+          </div>
+        )}
+        <button className="review-back review-edit" disabled={saveMsg === 'Saving…'} onClick={() => (editing ? void done() : setEditing(true))}>
+          {editing ? 'Done' : 'Edit'}
+        </button>
       </header>
       <div className="body">
-        {tab === 'timeline' && (
+        {!editing && (
         <div className="mapwrap">
           <MapView
             viewResetKey={0}
@@ -696,8 +706,8 @@ function RoundView({
           />
         </div>
         )}
-        <aside className={`sidebar review-side${tab === 'timeline' ? '' : ' review-full'}`}>
-          {tab === 'timeline' && (
+        <aside className={`sidebar review-side${editing ? ' review-full' : ''}`}>
+          {!editing && (
           <div className="review-step">
             <button onClick={() => go(step - 1)} disabled={step < 0}>
               ‹ Prev
@@ -719,14 +729,7 @@ function RoundView({
             </button>
           </div>
           )}
-          <nav className="tabs">
-            {(['timeline', 'setup', 'cleanup'] as Tab[]).map((k) => (
-              <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
-                {k === 'timeline' ? 'Timeline' : k === 'setup' ? 'Setup' : 'Cleanup'}
-              </button>
-            ))}
-          </nav>
-          {tab === 'timeline' && (
+          {!editing && (
             <div className="panel">
               {standIn && (
                 <p className="hint">
@@ -774,8 +777,9 @@ function RoundView({
               </ul>
             </div>
           )}
-          {tab === 'setup' && (
+          {editing && (
             <div className="panel qform">
+              <h2 className="review-section">Setup</h2>
               <div className="row">
                 <label>Game date</label>
                 <input type="date" value={setup.gameDate ?? pacificTime(round.savedAt).date} onChange={(e) => edit({ gameDate: e.target.value })} />
@@ -819,14 +823,11 @@ function RoundView({
                 <input type="datetime-local" value={toLocalInput(setup.foundAt)} onChange={(e) => edit({ foundAt: fromLocalInput(e.target.value) })} />
               </div>
               <CurseEditor curses={curses} options={stationOptions} defaultAt={first} onChange={(next) => edit({ curses: next })} />
-              <button className={`primary${saveMsg ? ' review-saved' : ''}`} disabled={!!saveMsg} onClick={() => void save()}>
-                {saveMsg === 'Saving…' ? 'Saving…' : saveMsg ? 'Saved ✓' : 'Save setup'}
-              </button>
-              {saveMsg && saveMsg !== 'Saving…' && <p className="hint">{saveMsg}</p>}
             </div>
           )}
-          {tab === 'cleanup' && (
+          {editing && (
             <div className="panel">
+              <h2 className="review-section">Cleanup</h2>
               <AddQuestion
                 game={game}
                 date={setup.gameDate ?? pacificTime(round.savedAt).date}
@@ -969,10 +970,14 @@ function RoundView({
                   )
                 })}
               </ul>
+            </div>
+          )}
+          {editing && (
+            <div className="review-savebar">
               <button className={`primary${saveMsg ? ' review-saved' : ''}`} disabled={!!saveMsg} onClick={() => void save()}>
-                {saveMsg === 'Saving…' ? 'Saving…' : saveMsg ? 'Saved ✓' : 'Save cleanup'}
+                {saveMsg === 'Saving…' ? 'Saving…' : saveMsg ? 'Saved ✓' : 'Save'}
               </button>
-              {saveMsg && saveMsg !== 'Saving…' && <p className="hint">{saveMsg}</p>}
+              {saveMsg && saveMsg !== 'Saving…' && <span className="hint">{saveMsg}</span>}
             </div>
           )}
         </aside>
