@@ -467,6 +467,7 @@ function RoundView({
     setSaveMsg('')
   }
   async function save() {
+    setSaveMsg('Saving…')
     const ok = await saveSetup(round, setup)
     onSaved(setup)
     setSaveMsg(ok ? 'Saved for everyone.' : round.remote ? "Saved on this phone; couldn't reach the server." : 'Saved on this phone.')
@@ -639,10 +640,10 @@ function RoundView({
                 <input type="datetime-local" value={toLocalInput(setup.foundAt)} onChange={(e) => edit({ foundAt: fromLocalInput(e.target.value) })} />
               </div>
               <CurseEditor curses={curses} options={stationOptions} defaultAt={first} onChange={(next) => edit({ curses: next })} />
-              <button className="primary" onClick={() => void save()}>
-                Save setup
+              <button className={`primary${saveMsg ? ' review-saved' : ''}`} disabled={!!saveMsg} onClick={() => void save()}>
+                {saveMsg === 'Saving…' ? 'Saving…' : saveMsg ? 'Saved ✓' : 'Save setup'}
               </button>
-              {saveMsg && <p className="hint">{saveMsg}</p>}
+              {saveMsg && saveMsg !== 'Saving…' && <p className="hint">{saveMsg}</p>}
             </div>
           )}
           {tab === 'cleanup' && (
@@ -743,10 +744,10 @@ function RoundView({
                   )
                 })}
               </ul>
-              <button className="primary" onClick={() => void save()}>
-                Save cleanup
+              <button className={`primary${saveMsg ? ' review-saved' : ''}`} disabled={!!saveMsg} onClick={() => void save()}>
+                {saveMsg === 'Saving…' ? 'Saving…' : saveMsg ? 'Saved ✓' : 'Save cleanup'}
               </button>
-              {saveMsg && <p className="hint">{saveMsg}</p>}
+              {saveMsg && saveMsg !== 'Saving…' && <p className="hint">{saveMsg}</p>}
             </div>
           )}
         </aside>
