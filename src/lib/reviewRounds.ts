@@ -125,6 +125,7 @@ export interface ReviewSetup {
   onTrain?: string[] // question ids asked from a moving train
   randomized?: string[] // question ids the hider randomized: not the seekers' choice, so not ranked
   askedAt?: Record<string, number> // question id -> ask time set in cleanup, unix ms
+  loggedAt?: Record<string, number> // question id -> corrected log time set in cleanup, unix ms
   curses?: ReviewCurse[]
 }
 

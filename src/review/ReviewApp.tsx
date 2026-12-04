@@ -358,14 +358,22 @@ function RoundView({
   onBack: () => void
   onSaved: (r: ReviewSetup) => void
 }) {
-  const game = round.game
   const [tab, setTab] = useState<Tab>('timeline')
   const [setup, setSetup] = useState<ReviewSetup>(
     () =>
       round.review ?? {
-        excluded: game.questions.filter((q) => !q.active || q.vetoed).map((q) => q.id),
+        excluded: round.game.questions.filter((q) => !q.active || q.vetoed).map((q) => q.id),
       },
   )
+  // The round as the review sees it, oldest question first: log times corrected
+  // in cleanup replace the saved ones (the saved game is never changed).
+  const game = useMemo(() => {
+    const fixed = setup.loggedAt ?? {}
+    const questions = round.game.questions
+      .map((q) => (fixed[q.id] === undefined ? q : { ...q, createdAt: fixed[q.id] }))
+      .sort((a, b) => a.createdAt - b.createdAt)
+    return { ...round.game, questions }
+  }, [round.game, setup.loggedAt])
   const [saveMsg, setSaveMsg] = useState('')
   const excluded = useMemo(() => new Set(setup.excluded ?? []), [setup.excluded])
   const base = useMemo(() => STATIONS.filter((s) => s.headwayMin[game.dayType] <= ELIGIBLE_HEADWAY_MIN), [game.dayType])
@@ -618,7 +626,7 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). This only changes the review, never the saved game.</p>
+              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
               <ul className="qlist">
                 {game.questions.map((q, i) => {
                   const flags: string[] = []
@@ -672,6 +680,22 @@ function RoundView({
                           asked on a train
                         </label>
                       )}
+                      <label className="review-asked">
+                        logged
+                        <input
+                          type="time"
+                          value={toLocalInput(q.createdAt).slice(11)}
+                          onChange={(e) => {
+                            const next = { ...setup.loggedAt }
+                            const orig = round.game.questions.find((o) => o.id === q.id)?.createdAt ?? q.createdAt
+                            const at = e.target.value ? fromLocalInput(`${pacificTime(orig).date}T${e.target.value}`) : undefined
+                            if (at === undefined || at === orig) delete next[q.id]
+                            else next[q.id] = at
+                            edit({ loggedAt: next })
+                          }}
+                        />
+                        {setup.loggedAt?.[q.id] !== undefined && <span className="hint">edited</span>}
+                      </label>
                       <label className="review-asked">
                         asked
                         <input
