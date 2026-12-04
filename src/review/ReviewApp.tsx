@@ -32,7 +32,7 @@ import { arrivalAt, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificT
 import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
 import { groupPassword } from '../lib/gate'
-import { minutesToStations, rankable, rankMove, type MoveRank } from '../lib/moveRanking'
+import { minutesToStations, paceFrom, rankable, rankMove, type MoveRank } from '../lib/moveRanking'
 import type { GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -263,14 +263,14 @@ function travelBetweenQuestions(
 }
 
 // Each ranked question's move against every move the seekers could have made
-// instead, judged on the stations they still believed possible when they set
-// off. Photo, randomized, endgame and curse-time questions have no travel row,
+// instead, judged on the stations they still believed possible when they asked. Photo, randomized, endgame and curse-time questions have no travel row,
 // so no rank; neither does a trip that beat the timetable by too much.
 function moveRanks(
   net: NetworkFile,
   questions: QuestionRecord[],
   travel: Map<string, Travel>,
   believedAt: (t: number) => Station[],
+  asked: Map<string, number>,
   live: LiveDay | null,
 ): Map<string, MoveRank> {
   const out = new Map<string, MoveRank>()
@@ -281,9 +281,11 @@ function moveRanks(
     const legs = [{ fastest: tr.fastest, took: tr.took }, ...(tr.ride ? [tr.ride] : [])]
     if (legs.some((l) => scheduleMismatch(l.fastest, l.took))) continue
     const { tt, sec } = day(tr.leaveAt)
-    if (!tt) continue
+    const spot = spotOf(q)
+    if (!tt || !spot) continue
     const minutes = legs.reduce((m, l) => m + Math.max(l.fastest, l.took), 0)
-    const r = rankMove(q, minutes, believedAt(tr.leaveAt), STATIONS, minutesToStations(tt, tr.from, sec, tr.aboard))
+    const toStation = minutesToStations(tt, tr.from, sec, tr.aboard)
+    const r = rankMove(q, minutes, spot, believedAt(Math.max(tr.leaveAt, (asked.get(q.id) ?? q.createdAt) - 1)), STATIONS, toStation, paceFrom(tr.from, STATIONS, toStation))
     if (r) out.set(q.id, r)
   }
   return out
@@ -586,8 +588,8 @@ function RoundView({
     [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live],
   )
   const ranks = useMemo(
-    () => (net && net !== 'none' ? moveRanks(net, questions, travel, (at) => remainingAt(base, game, questions, at), live) : new Map<string, MoveRank>()),
-    [net, questions, travel, base, game, live],
+    () => (net && net !== 'none' ? moveRanks(net, questions, travel, (at) => remainingAt(base, game, questions, at), askAt, live) : new Map<string, MoveRank>()),
+    [net, questions, travel, base, game, askAt, live],
   )
   const cursed = useMemo(
     () => cursedQuestions(questions, curses, askAt, leftEarly, onTrain, setup.startedAt ?? {}, setup.startAt),
@@ -1248,7 +1250,7 @@ function TimelineRow({
         </div>
       )}
       {rank && (
-        <div className="hint review-rank">
+        <div className="hint review-rank" title={`${rank.bits.toFixed(2)} bits from ${rank.left} stations · ${rank.pace.toFixed(1)} min per mile closer`}>
           Move <strong>#{rank.rank.toLocaleString()}</strong> of {rank.of.toLocaleString()} · {rank.lost} min lost
           {rank.rank > 1 && ` · top: ${rank.best.label} at ${NAME.get(rank.best.station) ?? rank.best.station}, ${rank.best.minutes} min away`}
         </div>

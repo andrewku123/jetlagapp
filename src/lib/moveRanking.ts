@@ -12,10 +12,28 @@ import { RADAR_OPTIONS } from '../data/questions'
 // asked there. Each is scored in minutes, on what the seekers believed when they
 // set off: every station still possible is an equally likely hiding spot, a
 // question is worth MINUTES_PER_BIT for each bit of information its answer is
-// expected to give (hider answering from the station itself), and the trip there
-// costs its minutes. The real move is ranked against every question the app can
-// score from every station they could have gone to instead.
+// expected to give (hider answering from the station itself), the trip there
+// costs its minutes, and every mile left between them and the stations still
+// possible (on average) costs what a mile took by transit from where they set
+// off (paceFrom), so getting closer counts. The real
+// move is ranked against every question the app can score from every station
+// they could have gone to instead.
 export const MINUTES_PER_BIT = 12
+export const MINUTES_PER_MILE = 6 // pace when the timetable can't give one
+
+// Typical minutes per straight-line mile from `from`: the median over stations
+// more than 2 miles away of the fastest trip there.
+export function paceFrom(from: LatLng, spots: Station[], toStation: Map<string, number>): number {
+  const paces = spots
+    .map((s) => ({ mi: haversineMiles(from, s), m: toStation.get(s.id) }))
+    .filter((x): x is { mi: number; m: number } => x.mi > 2 && x.m !== undefined && Number.isFinite(x.m))
+    .map((x) => x.m / x.mi)
+    .sort((a, b) => a - b)
+  return paces.length ? paces[Math.floor(paces.length / 2)] : MINUTES_PER_MILE
+}
+
+const meanMiles = (p: LatLng, believed: Station[]) =>
+  believed.reduce((m, s) => m + haversineMiles(p, s), 0) / believed.length
 
 // Questions with an eliminator; the rest are notes and aren't ranked.
 const RANKABLE: ReadonlySet<QuestionKind> = new Set<QuestionKind>([
@@ -124,33 +142,37 @@ export interface MoveRank {
   of: number // moves compared, the real one included
   lost: number // minutes behind the best move
   bits: number
+  pace: number // minutes per mile closer to the stations still possible
   left: number // stations believed possible when they set off
   best: { label: string; station: string; minutes: number }
 }
 
-// Rank the real move (question `q` after `minutes` of travel) against every
+// Rank the real move (question `q` at `spot` after `minutes` of travel) against every
 // candidate: each scored question from each station, reached at `toStation`'s
 // minutes.
 export function rankMove(
   q: QuestionRecord,
   minutes: number,
+  spot: LatLng,
   believed: Station[],
   spots: Station[],
   toStation: Map<string, number>,
+  pace = MINUTES_PER_MILE,
 ): MoveRank | null {
   if (believed.length < 2) return null
   const sides = recordSides(q, believed)
   if (!sides) return null
   const bits = bitsOf(sides)
-  const score = MINUTES_PER_BIT * bits - minutes
+  const score = MINUTES_PER_BIT * bits - minutes - pace * meanMiles(spot, believed)
   let best = { score, label: 'the move they made', station: '', minutes }
   let better = 0
   let of = 1
   for (const c of spots) {
     const m = toStation.get(c.id)
     if (m === undefined || !Number.isFinite(m)) continue
+    const away = pace * meanMiles(c, believed)
     for (const t of templates(c)) {
-      const v = MINUTES_PER_BIT * bitsOf(believed.map(t.side)) - m
+      const v = MINUTES_PER_BIT * bitsOf(believed.map(t.side)) - m - away
       of++
       if (v > score + 0.5) better++
       if (v > best.score) best = { score: v, label: t.label, station: c.id, minutes: m }
@@ -161,6 +183,7 @@ export function rankMove(
     of,
     lost: Math.max(0, Math.round(best.score - score)),
     bits,
+    pace,
     left: believed.length,
     best: { label: best.label, station: best.station, minutes: Math.round(best.minutes) },
   }
