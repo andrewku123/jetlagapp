@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, rideOnTrip, serviceDate, type NetworkFile } from './transitNetwork'
+import { arrivalAt, dayTimetable, earliestArrivals, HIDER_SCAN, hiderReach, legsTo, pacificTime, rideOnTrip, serviceDate, type NetworkFile } from './transitNetwork'
 import stations from '../data/stations.json'
 import bayarea from '../../public/transit/bayarea.json'
 
@@ -50,6 +50,21 @@ describe('transit network', () => {
   it('needs a minute to board, so it misses a train leaving now', () => {
     const tt = dayTimetable(net, '2026-11-29', pts)!
     expect(earliestArrivals(tt, pts[0], 36_000).arr[2]).toBe(36_840)
+  })
+
+  it('hider best case: catches a train leaving now, runs 3 m/s, instant short transfers', () => {
+    const tt = dayTimetable(net, '2026-11-29', pts)!
+    const a = earliestArrivals(tt, pts[0], 36_000, undefined, HIDER_SCAN)
+    expect(a.arr[2]).toBe(36_240)
+    expect(a.arr[3]).toBeCloseTo(36_240 + 300 / 3, -1)
+    const close = earliestArrivals(tt, pts[0], 36_000, undefined, { ...HIDER_SCAN, instantM: 400 })
+    expect(close.arr[3]).toBe(36_240)
+  })
+
+  it('hider reach: stations within the cutoff', () => {
+    const tt = dayTimetable(net, '2026-11-29', pts)!
+    expect([...hiderReach(tt, pts[0], 36_000, 4)].sort()).toEqual(['A', 'B', 'C'])
+    expect([...hiderReach(tt, pts[0], 36_000, 6)].sort()).toEqual(['A', 'B', 'C', 'D'])
   })
 
   it('keeps last night’s train running past midnight', () => {

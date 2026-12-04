@@ -1,4 +1,4 @@
-import type { GameState } from '../types'
+import type { GameState, LatLng } from '../types'
 import type { ReviewCurse } from './reviewCurses'
 import { ACTIVE_REGION_ID } from '../data/regions'
 import { BUILD_ID } from './version'
@@ -117,6 +117,7 @@ export interface ReviewSetup {
   gameDate?: string // YYYY-MM-DD
   startAt?: number // unix ms, seekers released
   startStation?: string
+  startSpot?: LatLng // exact hider start (where the last hider was found); else the start station
   hiderStation?: string // hindsight only, never scoring
   cutoffMin?: number
   endgameStartAt?: number
