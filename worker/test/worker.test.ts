@@ -28,9 +28,9 @@ describe('decodeFeed', () => {
 })
 
 describe('keepRg', () => {
-  it('keeps map lines and drops buses', () => {
+  it('keeps all of Muni and the map lines, drops other buses', () => {
     expect(keepRg('SF:N', 'SF:1')).toBe(true)
-    expect(keepRg('SF:14', 'SF:2')).toBe(false)
+    expect(keepRg('SF:14', 'SF:2')).toBe(true)
     expect(keepRg('SC:Blue Line', 'SC:3')).toBe(true)
     expect(keepRg('SC:22', 'SC:4')).toBe(false)
     expect(keepRg('CT:Local Weekday', 'CT:5')).toBe(true)

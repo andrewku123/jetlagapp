@@ -8,12 +8,17 @@ https://jetlag-recorder.andrew-js-ku.workers.dev.
 - A cron (`*/10 * * * *`) kicks the `Recorder` Durable Object, which polls on an
   alarm while the Pacific clock is inside 07:30-22:00 and stops itself after.
 - BART GTFS-RT every 30 s; 511 `tripupdates?agency=RG` every 61 s (59/hour,
-  under 511's default 60/hour key limit), kept to the map's lines: Muni rail
-  (J/K/L/M/N/T/F), VTA light rail, Caltrain and the Water Shuttle (OAS).
+  under 511's default 60/hour key limit), kept to all of Muni (rail and buses),
+  VTA light rail, Caltrain and the Water Shuttle (OAS).
 - Each poll is stored in D1 as gzipped JSON: a full snapshot every 10 minutes
   and diffs (changed trips + `gone` ids) in between.
-- Days expire after 30 days unless kept or touched by a saved round; the oldest
-  unprotected days also go if snapshots pass 400 MB (D1 free-plan cap is 500 MB).
+- The Durable Object also boils the polls down to each train's final time at
+  each stop (its last prediction before it got there) in `trip_times`, saved
+  with every full snapshot. This is what the review reads (~1 MB a day).
+- Raw polls (~95 MB a weekday) stay for today and the 2 days before; the oldest
+  also go if they pass 350 MB (D1 free-plan cap is 500 MB). A kept or round day's
+  raw polls stay until it has train times.
+- Train times and the day expire after 30 days unless kept or touched by a saved round.
 
 ## API
 Every route except `/` and `/status` needs `X-Group-Password: <group password>`
@@ -26,7 +31,9 @@ Every route except `/` and `/status` needs `X-Group-Password: <group password>`
 | `GET /<region>/<date>` | that day's polls per feed (`bayarea`, `sfmuni`) |
 | `GET /<region>/<date>/<bart\|511>?at=HH:MM` | what the feed showed at that time (Pacific, or unix ms) |
 | `GET /<region>/<date>/<bart\|511>?from=&to=` | raw polls in a range (max 2 h) |
-| `POST\|DELETE /<region>/<date>/keep` | keep a day past 30 days, or undo |
+| `GET /<region>/<date>/times` | every train's final stop times that day, per feed: `[tripId, route, startTime, [[stop, unix s]]]` |
+| `POST /<region>/<date>/times?feed=&from=&to=[&reset=1]` | fold raw polls in `[from, to)` (unix ms) into that day's train times; run in time order to build them for a past day |
+| `POST\|DELETE /<region>/<date>/keep` | keep a day's train times past 30 days, or undo |
 | `POST /rounds` | `{id, region, build, savedAt, game}`; same `id` again returns the stored round (`created: false`) |
 | `GET /rounds?region=` | list, newest first, without bodies (`&full=1` adds them) |
 | `GET /rounds/<id>` | full round, with `game` and `review` |

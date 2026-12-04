@@ -16,10 +16,11 @@ export interface Env {
   ALWAYS_RECORD?: string
 }
 
-// Lines on the Bay Area / SF Muni maps (src/data/stations.json `lines`), as
-// 511 RG route ids. BART comes from its own 30 s feed. Muni and VTA buses, owl buses and other operators are dropped.
+// What 511 RG route ids get recorded. BART comes from its own 30 s feed. All of
+// Muni (rail and buses, so SF bus trips can be reviewed), VTA light rail,
+// Caltrain and the water shuttle; other operators and VTA buses are dropped.
 const RG_ROUTES: Record<string, Set<string> | 'all'> = {
-  SF: new Set(['J', 'K', 'L', 'M', 'N', 'T', 'F', 'S']),
+  SF: 'all',
   SC: new Set(['Blue Line', 'Green Line', 'Orange Line']),
   CT: 'all',
   SB: new Set(['OAS']), // Oakland Alameda Water Shuttle (511 lists it as not monitored)
