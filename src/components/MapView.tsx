@@ -1881,7 +1881,7 @@ export default function MapView({
               <CircleMarker
                 key={`reach-${st.id}`}
                 center={[st.lat, st.lon]}
-                radius={8}
+                radius={10}
                 interactive={false}
                 renderer={stationRenderer ?? undefined}
                 pathOptions={REACH_RING}
