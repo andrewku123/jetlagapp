@@ -3,7 +3,7 @@ import MapView from '../components/MapView'
 import { describeRecord } from '../lib/describe'
 import { emptyGame, loadGame, saveGame } from '../lib/storage'
 import { hidingRadiusMi } from '../lib/hidingZone'
-import { haversineMeters } from '../lib/geo'
+import { haversineMeters, parseLatLng } from '../lib/geo'
 import { countyAt } from '../lib/counties'
 import { ELIGIBLE_HEADWAY_MIN, SIZE_PARAMS } from '../data/questionSets'
 import { ACTIVE_REGION_ID, MAP_NAME, REGIONS, setActiveRegion, stationsData } from '../data/regions'
@@ -396,17 +396,19 @@ function RoundView({
     () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain) : new Map<string, CurseTrips>()),
     [net, curses, questions],
   )
-  // Where the hider could have got to (best case): from the start station at game
-  // start, one hiding period before the seekers were released, within the cutoff.
+  // Where the hider could have got to (best case): from the exact start spot (or
+  // the start station) at game start, one hiding period before the seekers were
+  // released, within the cutoff.
   const cutoffMin = setup.cutoffMin ?? REVIEW_CUTOFF_MIN[game.gameSize]
   const reach = useMemo(() => {
-    if (!net || net === 'none' || setup.startAt === undefined || !setup.startStation) return null
+    if (!net || net === 'none' || setup.startAt === undefined) return null
     const s = STATIONS.find((x) => x.id === setup.startStation)
-    if (!s) return null
+    const from = setup.startSpot ?? (s ? { lat: s.lat, lon: s.lon } : null)
+    if (!from) return null
     const leave = setup.startAt - SIZE_PARAMS[game.gameSize].hidingPeriodMin * 60_000
     const { tt, sec } = timetables(net)(leave)
-    return tt ? { leave, ids: hiderReach(tt, { lat: s.lat, lon: s.lon }, sec, cutoffMin) } : null
-  }, [net, setup.startAt, setup.startStation, game.gameSize, cutoffMin])
+    return tt ? { leave, ids: hiderReach(tt, from, sec, cutoffMin) } : null
+  }, [net, setup.startAt, setup.startStation, setup.startSpot, game.gameSize, cutoffMin])
   const standIn = useMemo(() => {
     if (!net || net === 'none' || !questions.length) return null
     const { date } = pacificTime(questions[0].createdAt)
@@ -615,6 +617,11 @@ function RoundView({
                 <StationSelect value={setup.startStation} options={stationOptions} onChange={(v) => edit({ startStation: v })} />
               </div>
               <div className="row">
+                <label>Exact start</label>
+                <SpotInput value={setup.startSpot} onChange={(v) => edit({ startSpot: v })} />
+              </div>
+              <p className="hint">Optional: paste the lat, lon where the last hider was found. The hider reach check runs from there instead of the start station.</p>
+              <div className="row">
                 <label>Hider's station</label>
                 <StationSelect value={setup.hiderStation} options={stationOptions} onChange={(v) => edit({ hiderStation: v })} />
               </div>
@@ -631,7 +638,7 @@ function RoundView({
               <p className="hint">
                 {reach
                   ? `Best case for the hider (3 m/s run in a straight line, instant transfers within 200 m, no wait to board), leaving at ${clock(reach.leave)}: ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min. Hand cross-outs of these are tagged "hider could reach it".`
-                  : 'Set seekers released and the start station to check hand cross-outs against where the hider could have got to.'}
+                  : 'Set seekers released and the start station (or exact start) to check hand cross-outs against where the hider could have got to.'}
               </p>
               <div className="row">
                 <label>Endgame started</label>
@@ -904,6 +911,32 @@ function TimelineRow({
         </div>
       )}
     </li>
+  )
+}
+
+function SpotInput({ value, onChange }: { value?: LatLng; onChange: (v: LatLng | undefined) => void }) {
+  const shown = value ? `${value.lat.toFixed(6)}, ${value.lon.toFixed(6)}` : ''
+  const [text, setText] = useState(shown)
+  useEffect(() => setText(shown), [shown])
+  const bad = text.trim() !== '' && !parseLatLng(text)
+  return (
+    <span className="spot-input">
+      <input
+        type="text"
+        inputMode="decimal"
+        placeholder="lat, lon"
+        value={text}
+        aria-invalid={bad}
+        onChange={(e) => setText(e.target.value)}
+        onBlur={() => {
+          const t = text.trim()
+          const p = parseLatLng(t)
+          if (!t) onChange(undefined)
+          else if (p) onChange(p)
+        }}
+      />
+      {bad && <span className="hint">Not a lat, lon</span>}
+    </span>
   )
 }
 
