@@ -18,9 +18,9 @@ export interface Env {
 
 // Lines on the Bay Area / SF Muni maps (src/data/stations.json `lines`), as
 // 511 RG route ids. BART comes from its own 30 s feed. Muni and VTA buses, owl buses and other operators are dropped.
-const RG_ROUTES: Record<string, Set<string> | 'all'> = {
+const RG_ROUTES: Record<string, Set<string> | RegExp | 'all'> = {
   SF: new Set(['J', 'K', 'L', 'M', 'N', 'T', 'F', 'S']),
-  SC: new Set(['Blue Line', 'Green Line', 'Orange Line']),
+  SC: /(^Event-| Line$)/, // all VTA light rail (GTFS route_type 0: Blue/Green/Orange Line, Event-*); its buses are numbered, Rapid, Express, School, ACE
   CT: 'all',
   SB: new Set(['OAS']), // Oakland Alameda Water Shuttle (511 lists it as not monitored)
 }
@@ -32,7 +32,8 @@ export function keepRg(route: string, tripId: string): boolean {
   const rule = RG_ROUTES[src.slice(0, i)]
   if (!rule) return false
   if (rule === 'all') return true
-  return route !== '' && rule.has(route.slice(i + 1))
+  const id = route.slice(i + 1)
+  return route !== '' && (rule instanceof RegExp ? rule.test(id) : rule.has(id))
 }
 
 export const FEEDS: FeedDef[] = [

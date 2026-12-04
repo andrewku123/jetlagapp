@@ -128,6 +128,7 @@ export interface ReviewSetup {
   randomized?: string[] // question ids the hider randomized: not the seekers' choice, so not ranked
   askedAt?: Record<string, number> // question id -> ask time set in cleanup, unix ms
   loggedAt?: Record<string, number> // question id -> corrected log time set in cleanup, unix ms
+  startedAt?: Record<string, number> // thermometer id -> when the seekers set off from its start pin, unix ms
   curses?: ReviewCurse[]
 }
 
