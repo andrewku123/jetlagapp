@@ -57,7 +57,7 @@ function travelSpot(q: QuestionRecord, onTrain: Set<string>): { spot: LatLng; on
 }
 
 interface Travel {
-  fastest: number // minutes, leaving the previous spot when that question was asked
+  fastest: number // minutes, leaving the previous spot when its answer came in
   took: number
   via: string
   onBoard: string[]
@@ -109,8 +109,10 @@ function travelBetweenQuestions(
   endgameAt?: number,
   randomized: Set<string> = new Set(),
 ): Map<string, Travel> {
-  // Seekers leave once they've asked, without waiting for the answer.
+  // Seekers move on once the previous answer is in (when it was logged), and the
+  // trip ends when the next question is asked.
   const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
+  const leftAt = (q: QuestionRecord) => q.createdAt
   const out = new Map<string, Travel>()
   const day = timetables(net)
   let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null
@@ -119,8 +121,8 @@ function travelBetweenQuestions(
     if (!here) continue
     const { spot } = here
     if (endgameAt !== undefined && q.createdAt >= endgameAt) break
-    if (prev && !randomized.has(q.id) && !curseOver(curses, askedAt(prev.q), askedAt(q))) {
-      const { tt, sec } = day(askedAt(prev.q))
+    if (prev && !randomized.has(q.id) && !curseOver(curses, leftAt(prev.q), askedAt(q))) {
+      const { tt, sec } = day(leftAt(prev.q))
       if (tt) {
         let secs: number
         let legs: Leg[]
@@ -139,7 +141,7 @@ function travelBetweenQuestions(
         const rides = legs.flatMap((l) => (l.kind === 'ride' ? [l.route] : []))
         out.set(q.id, {
           fastest: Math.round(secs / 60),
-          took: Math.round((askedAt(q) - askedAt(prev.q)) / 60_000),
+          took: Math.max(0, Math.round((askedAt(q) - leftAt(prev.q)) / 60_000)),
           via: rides.length ? rides.join(' → ') : 'walking',
           onBoard: [prev.onBoard, here.onBoard].filter((n): n is string => !!n),
         })
@@ -533,7 +535,7 @@ function RoundView({
             <div className="panel">
               <p className="hint">
                 Move ranks (#X of N, minutes slower than best) aren't in yet. Each question shows the fastest transit time
-                from the previous question's spot, timed from when each was asked (or logged, if the ask time isn't saved). Tap a row to replay the map to that moment.
+                from the previous question's spot, timed from when its answer came in to when the next question was asked. Tap a row to replay the map to that moment.
               </p>
               {standIn && (
                 <p className="hint">
