@@ -27,7 +27,16 @@ export interface LiveDay {
 const FEEDS = ['bart', '511'] as const
 const MAX_RANGE_MS = 2 * 3600_000
 
-// Every poll in [from, to] for one recorder region and Pacific date.
+// The recorder keeps Muni buses too; the timetable is rail only, so a bus would
+// otherwise be added as an extra train through any station near its stops.
+const MUNI_RAIL = new Set(['F', 'J', 'K', 'L', 'M', 'N', 'S', 'T'])
+const railOnly = (t: LiveTrip) => t.op !== 'SF' || MUNI_RAIL.has(t.route)
+
+// [tripId, route, startTime, [[stop, unix s]]]: the recorder's per-train stop times.
+type TimedTrip = [string, string, string, [string, number][]]
+
+// The day's per-train times (GET /times) when the recorder has them, else
+// every raw poll in [from, to].
 export async function fetchLiveTrips(
   apiUrl: string,
   region: string,
@@ -38,11 +47,25 @@ export async function fetchLiveTrips(
   fetchFn: typeof fetch = (...args) => fetch(...args),
 ): Promise<LiveTrip[]> {
   const base = apiUrl.replace(/\/$/, '')
+  const headers = { 'X-Group-Password': password }
+  const times = await fetchFn(`${base}/${region}/${date}/times`, { headers })
+  if (times.ok) {
+    const feeds = ((await times.json()) as { feeds?: Record<string, TimedTrip[]> }).feeds ?? {}
+    const trips = FEEDS.flatMap((feed) =>
+      (feeds[feed] ?? []).map(([id, route, , stops]): LiveTrip => ({
+        id,
+        op: feed === 'bart' ? 'BART' : id.split(':')[0],
+        route: feed === 'bart' ? '' : route.split(':').slice(1).join(':') || route,
+        stops,
+      })),
+    )
+    if (trips.length) return trips.filter(railOnly)
+  } else if (times.status === 401) throw new Error('recorder said 401')
   const rows: { feed: (typeof FEEDS)[number]; rows: FeedRow[] }[] = []
   for (const feed of FEEDS) {
     for (let a = from; a < to; a += MAX_RANGE_MS) {
       const b = Math.min(to, a + MAX_RANGE_MS)
-      const res = await fetchFn(`${base}/${region}/${date}/${feed}?from=${a}&to=${b}`, { headers: { 'X-Group-Password': password } })
+      const res = await fetchFn(`${base}/${region}/${date}/${feed}?from=${a}&to=${b}`, { headers })
       if (!res.ok) throw new Error(`recorder said ${res.status}`)
       rows.push({ feed, rows: ((await res.json()) as { rows?: FeedRow[] }).rows ?? [] })
     }
@@ -68,12 +91,14 @@ export function observedTrips(feeds: { feed: string; rows: FeedRow[] }[]): LiveT
       }
     }
   }
-  return [...seen].map(([key, o]) => ({
-    id: key.slice(key.indexOf('|') + 1),
-    op: o.op,
-    route: o.route,
-    stops: [...o.at].sort((a, b) => a[1] - b[1]),
-  }))
+  return [...seen]
+    .map(([key, o]) => ({
+      id: key.slice(key.indexOf('|') + 1),
+      op: o.op,
+      route: o.route,
+      stops: [...o.at].sort((a, b) => a[1] - b[1]),
+    }))
+    .filter(railOnly)
 }
 
 const OP_OF: [string, string][] = [

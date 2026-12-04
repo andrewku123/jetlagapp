@@ -64,18 +64,43 @@ describe('live train times', () => {
     expect(earliestArrivals(lt, pts[0], 43_000).arr[2]).toBe(43_500)
   })
 
-  it('reads the recorder in two-hour pieces per feed', async () => {
+  it('falls back to raw polls in two-hour pieces per feed when the day has no train times', async () => {
     const urls: string[] = []
     const fetchFn = (async (url: string) => {
       urls.push(url)
+      if (url.endsWith('/times')) return new Response('{"error":"not found"}', { status: 404 })
       return new Response(JSON.stringify({ rows: [] }))
     }) as unknown as typeof fetch
     await fetchLiveTrips('https://rec.example/', 'bayarea', '2026-11-29', 0, 3 * 3600_000, 'pw', fetchFn)
     expect(urls).toEqual([
+      'https://rec.example/bayarea/2026-11-29/times',
       'https://rec.example/bayarea/2026-11-29/bart?from=0&to=7200000',
       'https://rec.example/bayarea/2026-11-29/bart?from=7200000&to=10800000',
       'https://rec.example/bayarea/2026-11-29/511?from=0&to=7200000',
       'https://rec.example/bayarea/2026-11-29/511?from=7200000&to=10800000',
+    ])
+  })
+
+  it('reads the day’s train times when the recorder has them, without Muni buses', async () => {
+    const urls: string[] = []
+    const feeds = {
+      bart: [['77', '', '', [['M90-2', 6]]]],
+      '511': [
+        ['SC:1', 'SC:Orange Line', '14:00:00', [['a', 100], ['b', 240]]],
+        ['SF:2', 'SF:N', '14:00:00', [['x', 50]]],
+        ['SF:3', 'SF:14', '14:00:00', [['y', 60]]],
+      ],
+    }
+    const fetchFn = (async (url: string) => {
+      urls.push(url)
+      return new Response(JSON.stringify({ feeds }))
+    }) as unknown as typeof fetch
+    const trips = await fetchLiveTrips('https://rec.example', 'bayarea', '2026-11-29', 0, 3 * 3600_000, 'pw', fetchFn)
+    expect(urls).toEqual(['https://rec.example/bayarea/2026-11-29/times'])
+    expect(trips).toEqual([
+      { id: '77', op: 'BART', route: '', stops: [['M90-2', 6]] },
+      { id: 'SC:1', op: 'SC', route: 'Orange Line', stops: [['a', 100], ['b', 240]] },
+      { id: 'SF:2', op: 'SF', route: 'N', stops: [['x', 50]] },
     ])
   })
 })
