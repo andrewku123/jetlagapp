@@ -298,7 +298,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .qlist li.off { opacity: 0.45; }
 .qtext { font-size: 13px; }
 .qnote { font-size: 12px; color: var(--muted); margin-top: 2px; }
-.tag { background: #463a10; color: #f5d76e; font-size: 10px; padding: 1px 5px; border-radius: 4px; margin-left: 6px; }
+.tag { background: #463a10; color: #f5d76e; font-size: 10px; padding: 1px 5px; border-radius: 4px; margin-left: 6px; white-space: nowrap; }
 .tag.veto { background: #4a1f1f; color: #ff9a9a; }
 .tag.endgame { background: #0f3d24; color: #6ee7a8; }
 .tag.curse { background: #35204d; color: #d4a8ff; }
