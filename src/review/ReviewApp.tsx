@@ -24,7 +24,7 @@ import {
   type ReviewSetup,
 } from '../lib/reviewRounds'
 import { asActive, askTimes, buildTimeline, scheduleMismatch, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
-import { arrivalAt, BOARD_BUFFER_S, dayTimetable, earliestArrivals, legsTo, pacificTime, quickestTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
+import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, rideOnTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
 import { curseMinutes, curseOrigin, curseOver, fastestClear, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import type { LatLng, QuestionRecord, Station } from '../types'
 
@@ -129,11 +129,11 @@ function travelBetweenQuestions(
         let secs: number
         let legs: Leg[]
         if (prev.onBoard) {
-          // Already aboard: they ride on from the nearest station with no wait.
-          const quick = quickestTrip(tt, prev.spot, spot, sec)
+          // Already aboard: they ride on from the nearest station, on any train
+          // that left it up to 3 min before they asked.
+          const quick = rideOnTrip(tt, prev.spot, spot, sec)
           secs = quick.secs
           legs = quick.legs
-          if (prev.onBoard && legs.some((l) => l.kind === 'ride')) secs = Math.max(0, secs - BOARD_BUFFER_S)
         } else {
           const a = earliestArrivals(tt, prev.spot, sec)
           const best = arrivalAt(tt, a, spot)

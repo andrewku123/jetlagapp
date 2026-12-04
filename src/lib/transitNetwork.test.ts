@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, quickestTrip, serviceDate, type NetworkFile } from './transitNetwork'
+import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, rideOnTrip, serviceDate, type NetworkFile } from './transitNetwork'
 import stations from '../data/stations.json'
 import bayarea from '../../public/transit/bayarea.json'
 
@@ -38,6 +38,13 @@ describe('transit network', () => {
     expect(a.arr[2]).toBe(36_240)
     expect(a.arr[3]).toBeCloseTo(36_240 + 300 / (1.3 / 1.25), -1)
     expect(legsTo(tt, a, 3).map((l) => l.kind)).toEqual(['walk', 'ride', 'walk'])
+  })
+
+  it('aboard: rides on a train that left up to 3 min before the ask, not later ones', () => {
+    const tt = dayTimetable(net, '2026-11-29', pts)!
+    expect(rideOnTrip(tt, pts[0], pts[2], 36_120).secs).toBe(120)
+    expect(rideOnTrip(tt, pts[0], pts[2], 36_181).secs).toBe(36_840 - 36_181)
+    expect(rideOnTrip(tt, pts[0], pts[1], 36_120).legs.some((l) => l.kind === 'ride')).toBe(true)
   })
 
   it('needs a minute to board, so it misses a train leaving now', () => {
@@ -86,16 +93,16 @@ describe('transit network', () => {
     expect(legsTo(tt, a, to).some((l) => l.kind === 'ride' && l.route.startsWith('BART'))).toBe(true)
   })
 
-  it('Bay Area: riding on from 19th St with no wait reaches West Oakland in a few minutes', () => {
+  it('Bay Area: riding on from 19th St takes a train that just left, else waits like anyone', () => {
     const file = bayarea as unknown as NetworkFile
     const tt = dayTimetable(file, '2026-11-22', stations)!
     const from = stations.find((s) => s.name.startsWith('19th St'))!
     const to = stations.find((s) => s.name.startsWith('West Oakland'))!
     const t0 = 19 * 3600 + 19 * 60
-    const quick = quickestTrip(tt, from, to, t0)
+    const quick = rideOnTrip(tt, from, to, t0)
     const scheduled = arrivalAt(tt, earliestArrivals(tt, from, t0), to).at - t0
-    expect(quick.secs).toBeLessThanOrEqual(scheduled)
-    expect(quick.secs / 60).toBeLessThan(8)
+    const aboard = arrivalAt(tt, earliestArrivals(tt, from, t0 - 240), to).at - t0
+    expect(quick.secs).toBe(Math.max(0, Math.min(scheduled, aboard)))
     expect(quick.legs.some((l) => l.kind === 'ride' && l.route.startsWith('BART'))).toBe(true)
   })
 })
