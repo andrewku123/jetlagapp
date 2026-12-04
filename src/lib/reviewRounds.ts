@@ -1,4 +1,4 @@
-import type { GameState, LatLng } from '../types'
+import type { GameState, LatLng, QuestionRecord } from '../types'
 import type { ReviewCurse } from './reviewCurses'
 import { ACTIVE_REGION_ID } from '../data/regions'
 import { BUILD_ID } from './version'
@@ -128,6 +128,7 @@ export interface ReviewSetup {
   randomized?: string[] // question ids the hider randomized: not the seekers' choice, so not ranked
   askedAt?: Record<string, number> // question id -> ask time set in cleanup, unix ms
   loggedAt?: Record<string, number> // question id -> corrected log time set in cleanup, unix ms
+  added?: QuestionRecord[] // questions logged only in cleanup (forgotten in the game)
   startedAt?: Record<string, number> // thermometer id -> when the seekers set off from its start pin, unix ms
   curses?: ReviewCurse[]
 }

@@ -20,6 +20,8 @@ import { HAS_AIRPORTS, LOG_ONLY_KINDS, ENDGAME_ELIMINATES_KINDS, MULTI_STATE } f
 
 interface Props {
   lastClick: LatLng | null
+  // text for the button that uses lastClick (the review passes a picked station)
+  lastClickLabel?: string
   units: UnitSystem
   lines: string[]
   onSubmit: (r: QuestionRecord) => void
@@ -146,12 +148,14 @@ function CoordPicker({
   point,
   setPoint,
   lastClick,
+  lastLabel = 'or use last map click',
   onPreview,
 }: {
   label: string
   point: LatLng | null
   setPoint: (p: LatLng | null) => void
   lastClick: LatLng | null
+  lastLabel?: string
   onPreview: (p: LatLng) => void
 }) {
   const [text, setText] = useState('')
@@ -211,7 +215,7 @@ function CoordPicker({
         disabled={!lastClick}
         onClick={() => lastClick && setPoint(lastClick)}
       >
-        or use last map click
+        {lastLabel}
       </button>
     </div>
   )
@@ -219,6 +223,7 @@ function CoordPicker({
 
 export default function QuestionForm({
   lastClick,
+  lastClickLabel,
   units,
   lines,
   onSubmit,
@@ -928,7 +933,7 @@ export default function QuestionForm({
               <input type="number" step="any" min="0" value={customRadius} onChange={(e) => setCustomRadius(e.target.value)} placeholder="e.g. 2.5" />
             </div>
           )}
-          <CoordPicker label="Center" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Center" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {yesNo}
         </>
       )}
@@ -950,8 +955,8 @@ export default function QuestionForm({
               <input type="number" step="any" min="0" value={customThermo} onChange={(e) => setCustomThermo(e.target.value)} placeholder="e.g. 1" />
             </div>
           )}
-          <CoordPicker label="Start A" point={ptA} setPoint={setPtA} lastClick={lastClick} onPreview={onPreview} />
-          <CoordPicker label="End B" point={ptB} setPoint={setPtB} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Start A" point={ptA} setPoint={setPtA} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
+          <CoordPicker label="End B" point={ptB} setPoint={setPtB} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {ptA && ptB && (() => {
             const actual = haversineMiles(ptA, ptB)
             const chosen = thermoMiles()
@@ -978,7 +983,7 @@ export default function QuestionForm({
 
       {kind === 'measure-airport' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center &&
             (HAS_AIRPORTS ? (
               (() => {
@@ -1004,7 +1009,7 @@ export default function QuestionForm({
 
       {kind === 'measure-railstation' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const rs = nearestRailStation(center)
             return (
@@ -1026,7 +1031,7 @@ export default function QuestionForm({
 
       {kind === 'match-airport' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center &&
             (HAS_AIRPORTS ? (
               <p className="blurb poi-readout">
@@ -1041,7 +1046,7 @@ export default function QuestionForm({
 
       {kind === 'match-admin1' && MULTI_STATE && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const st = stateAt(center)
             return (
@@ -1056,7 +1061,7 @@ export default function QuestionForm({
 
       {kind === 'match-county' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const c = countyAt(center)
             return (
@@ -1071,7 +1076,7 @@ export default function QuestionForm({
 
       {(kind === 'match-poi' || kind === 'measure-poi') && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const np = nearestPoi(center, poiCat)
             const d = nearestPoiMiles(center, poiCat)
@@ -1101,7 +1106,7 @@ export default function QuestionForm({
 
       {kind === 'measure-feature' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const d = distanceToFeatureMiles(center, feature)
             if (!Number.isFinite(d))
@@ -1124,7 +1129,7 @@ export default function QuestionForm({
 
       {kind === 'measure-sealevel' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           <p className="blurb poi-readout">
             {elevLookup === 'loading'
               ? 'Looking up USGS ground elevation…'
@@ -1150,7 +1155,7 @@ export default function QuestionForm({
 
       {kind === 'measure-zip' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const z = zipAt(center)
             return (
@@ -1175,7 +1180,7 @@ export default function QuestionForm({
 
       {kind === 'tentacle' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const tc = tentacleCategory(tentCat)
             if (!tc) return null
@@ -1228,7 +1233,7 @@ export default function QuestionForm({
 
       {kind === 'tentacle-line' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const inPlay = metroLinesWithinRadius(center, METRO_TENTACLE_RADIUS_MI, center.lat, dayType)
               .map((line) => ({ line, d: metroLineDistanceMiles(center, line, center.lat) }))
@@ -1277,7 +1282,7 @@ export default function QuestionForm({
 
       {kind === 'match-city' && (
         <>
-          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} onPreview={onPreview} />
+          <CoordPicker label="Your location" point={center} setPoint={setCenter} lastClick={lastClick} lastLabel={lastClickLabel} onPreview={onPreview} />
           {center && (() => {
             const c = cityAt(center)
             return (
