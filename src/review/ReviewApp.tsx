@@ -391,7 +391,18 @@ function RoundView({
       [
         ...events.map((ev, i) => ({ at: ev.at, ev, i })),
         ...curses.map((c) => ({ at: c.startAt, curse: c })),
-      ].sort((a, b) => a.at - b.at),
+      ]
+        .sort((a, b) => a.at - b.at)
+        .reduce<Row[]>((out, r) => {
+          // consecutive hand cross-outs (or put-backs) collapse into one row
+          const prev = out[out.length - 1]
+          if ('ev' in r && r.ev.kind !== 'question') {
+            if (prev && 'group' in prev && prev.group[0].ev.kind === r.ev.kind) prev.group.push(r)
+            else if (prev && 'ev' in prev && prev.ev.kind === r.ev.kind) out[out.length - 1] = { at: prev.at, group: [prev, r] }
+            else out.push(r)
+          } else out.push(r)
+          return out
+        }, []),
     [events, curses],
   )
 
@@ -530,7 +541,14 @@ function RoundView({
               {events.length === 0 && <p className="hint">Nothing was logged in this round.</p>}
               <ul className="qlist review-timeline">
                 {rows.map((r) =>
-                  'curse' in r ? (
+                  'group' in r ? (
+                    <GroupRow
+                      key={`g-${r.group[0].i}`}
+                      group={r.group}
+                      on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t}
+                      onPick={() => setT(r.group[r.group.length - 1].ev.at)}
+                    />
+                  ) : 'curse' in r ? (
                     <CurseRow key={`c-${r.curse.id}`} curse={r.curse} trips={trips.get(r.curse.id)} on={r.curse.startAt <= t && r.curse.endAt > t} onPick={() => setT(Math.min(Math.max(r.curse.startAt, first), last))} />
                   ) : (
                     <TimelineRow
@@ -698,6 +716,9 @@ function StationSelect({ value, options, onChange }: { value?: string; options: 
   )
 }
 
+type EventRow = { at: number; ev: TimelineEvent; i: number }
+type Row = EventRow | { at: number; curse: ReviewCurse } | { at: number; group: EventRow[] }
+
 function TimelineRow({
   ev,
   travel,
@@ -743,6 +764,37 @@ function TimelineRow({
           {travel.fastest > travel.took && <span className="tag">schedule mismatch, not counted</span>}
         </div>
       )}
+    </li>
+  )
+}
+
+function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPick: () => void }) {
+  const a = group[0].ev
+  const z = group[group.length - 1].ev
+  const verb = a.kind === 'out' ? 'Crossed out' : 'Put back'
+  return (
+    <li className={on ? 'review-on' : ''}>
+      <details className="review-group">
+        <summary onClick={onPick}>
+          <span className="review-time">
+            {clock(a.at)}
+            {clock(z.at) !== clock(a.at) && `–${clock(z.at)}`}
+          </span>{' '}
+          {verb} {group.length} stations
+          <div className="qreward">
+            {a.before} → {z.left} left
+            {group.some((g) => g.ev.keptHider === false) && <span className="tag veto">ruled out hider's station</span>}
+          </div>
+        </summary>
+        <ul>
+          {group.map((g) => (
+            <li key={g.i}>
+              {g.ev.kind !== 'question' && (NAME.get(g.ev.stationId) ?? g.ev.stationId)}
+              {g.ev.keptHider === false && <span className="tag veto">hider's station</span>}
+            </li>
+          ))}
+        </ul>
+      </details>
     </li>
   )
 }
