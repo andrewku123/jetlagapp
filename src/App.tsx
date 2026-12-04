@@ -608,7 +608,6 @@ export default function App() {
               current question selection and its params survive a tab switch —
               e.g. leaving "Measuring — Zoo" for POI and back keeps it selected. */}
           <div className="panel" style={tab === 'ask' ? undefined : { display: 'none' }}>
-            <p className="hint">Tap 📍 Use my location to fill each seeker location from your phone’s GPS, or paste coordinates (lat, lon). Clicking the map drops a point you can fall back on.</p>
             <QuestionForm
               key={resetCount}
               lastClick={lastClick}
