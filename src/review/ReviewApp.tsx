@@ -798,7 +798,6 @@ function RoundView({
                 <label>Hider's station</label>
                 <StationSelect value={setup.hiderStation} options={stationOptions} onChange={(v) => edit({ hiderStation: v })} />
               </div>
-              <p className="hint">Only used to show which answers kept the hider's station; never in scoring.</p>
               <div className="row">
                 <label>Hider cutoff (min)</label>
                 <input
