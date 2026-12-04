@@ -1263,7 +1263,6 @@ function AddQuestion({
           <label>Asked from</label>
           <StationSelect value={from} options={options} onChange={setFrom} />
         </div>
-        <p className="hint">Pick the station to fill in "Your location" below, or paste a lat, lon.</p>
       </div>
       <QuestionForm
         lastClick={spot ? { lat: spot.lat, lon: spot.lon } : null}
