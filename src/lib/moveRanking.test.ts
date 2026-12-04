@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bitsOf, MINUTES_PER_BIT, MINUTES_PER_MILE, rankMove } from './moveRanking'
+import { bitsOf, expectedLeft, MINUTES_PER_BIT, MINUTES_PER_MILE, rankMove } from './moveRanking'
 import type { QuestionRecord, Station } from '../types'
 
 const st = (id: string, lat: number): Station =>
@@ -23,7 +23,7 @@ describe('move ranking', () => {
     expect(wasted.bits).toBe(0)
     expect(wasted.rank).toBeGreaterThan(1)
     expect(wasted.lost).toBe(MINUTES_PER_BIT)
-    expect(wasted.best.station).toBe('s0')
+    expect(wasted.top.station).toBe('s0')
     const good = rankMove(radar(12), 0, here, line, line, stay)!
     expect(good.rank).toBe(1)
     expect(good.lost).toBe(0)
@@ -36,12 +36,27 @@ describe('move ranking', () => {
   it('counts getting closer to the stations still possible', () => {
     const anywhere = new Map(line.map((s) => [s.id, 0]))
     const r = rankMove(radar(12), 0, here, line, line, anywhere)!
-    expect(r.best.station).not.toBe('s0')
+    expect(r.top.station).not.toBe('s0')
     expect(r.lost).toBeGreaterThan(MINUTES_PER_MILE)
     expect(rankMove(radar(12), 0, line[3], line, line, anywhere)!.lost).toBeLessThan(r.lost)
   })
 
   it('has nothing to rank with one station left', () => {
     expect(rankMove(radar(12), 0, here, line.slice(0, 1), line, stay)).toBeNull()
+  })
+
+  it('averages the stations an answer leaves', () => {
+    expect(expectedLeft([true, true, false, false])).toBe(2)
+    expect(expectedLeft([true, true, true, false])).toBe(2.5)
+  })
+
+  it('breaks the top move down beside the move they made', () => {
+    const wasted = rankMove(radar(0.25, 30), 0, here, line, line, stay)!
+    expect(wasted.top).not.toBe(wasted.mine)
+    expect(wasted.top.score - wasted.mine.score).toBeCloseTo(wasted.lost, 0)
+    expect(wasted.mine.expectLeft).toBe(line.length)
+    expect(Object.keys(wasted.top.sides)).toHaveLength(line.length)
+    const good = rankMove(radar(12), 0, here, line, line, stay)!
+    expect(good.top).toBe(good.mine)
   })
 })

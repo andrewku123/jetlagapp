@@ -32,7 +32,7 @@ import { arrivalAt, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificT
 import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
 import { groupPassword } from '../lib/gate'
-import { minutesToStations, paceFrom, rankable, rankMove, type MoveRank } from '../lib/moveRanking'
+import { MINUTES_PER_BIT, minutesToStations, paceFrom, rankable, rankMove, type MoveRank } from '../lib/moveRanking'
 import type { GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -48,17 +48,17 @@ function thermoStart(q: QuestionRecord): LatLng | null {
   return Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? { lat, lon } : null
 }
 
-function spotOf(q: QuestionRecord): LatLng | null {
+function spotOf(q: QuestionRecord, askedFrom: Record<string, LatLng> = {}): LatLng | null {
   const end = q.kind === 'thermometer'
   const lat = Number(end ? q.params.toLat : (q.params.fromLat ?? q.params.lat))
   const lon = Number(end ? q.params.toLon : (q.params.fromLon ?? q.params.lon))
-  return Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? { lat, lon } : null
+  return Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? { lat, lon } : (askedFrom[q.id] ?? null)
 }
 
 // A question asked from a moving train (ticked in cleanup, or a spot in the
 // water like the Transbay Tube) counts travel from the nearest station.
-function travelSpot(q: QuestionRecord, onTrain: Set<string>): { spot: LatLng; onBoard?: string } | null {
-  const spot = spotOf(q)
+function travelSpot(q: QuestionRecord, onTrain: Set<string>, askedFrom: Record<string, LatLng> = {}): { spot: LatLng; onBoard?: string } | null {
+  const spot = spotOf(q, askedFrom)
   if (!spot) return null
   if (!onTrain.has(q.id) && countyAt(spot)) return { spot }
   let near: Station | null = null
@@ -76,6 +76,7 @@ interface Travel {
   via: string
   onBoard: string[]
   afterCurse?: string // counted from where this curse was cleared, at the clear
+  fromStart?: boolean // the first trip, from where the seekers were released
   from: LatLng // where the trip starts, and when (leaving then)
   leaveAt: number
   aboard: boolean
@@ -181,8 +182,10 @@ function travelBetweenQuestions(
   leftEarly: Set<string> = new Set(),
   started: Record<string, number> = {},
   live: LiveDay | null = null,
+  start: { spot: LatLng; at: number } | null = null,
+  askedFrom: Record<string, LatLng> = {},
 ): Map<string, Travel> {
-  // Seekers move on once the previous answer is in (when it was logged), or as
+  // The first trip starts where and when the seekers were released. Seekers move on once the previous answer is in (when it was logged), or as
   // soon as they asked if they left before the answer or asked from a train; the
   // trip ends when the next question is asked.
   const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
@@ -210,14 +213,14 @@ function travelBetweenQuestions(
     return { fastest: Math.round(secs / 60), via: rides.length ? rides.join(' → ') : 'walking' }
   }
   const mins = (from: number, to: number) => Math.max(0, Math.round((to - from) / 60_000))
-  let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null
+  let prev: { left: number; spot: LatLng; onBoard?: string; start?: boolean } | null = start && { left: start.at, spot: start.spot, start: true }
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
-    const here = travelSpot(q, onTrain)
+    const here = travelSpot(q, onTrain, askedFrom)
     if (!here) continue
     const { spot } = here
     if (endgameAt !== undefined && q.createdAt >= endgameAt) break
     if (prev && !randomized.has(q.id)) {
-      const left = leftAt(prev.q)
+      const left = prev.left
       const startSpot = thermoStart(q)
       const startAt = started[q.id]
       const split = startSpot && startAt !== undefined && startAt > left && startAt < askedAt(q)
@@ -235,6 +238,7 @@ function travelBetweenQuestions(
               took: mins(resume.at, startAt),
               onBoard: aboard ? [aboard] : [],
               afterCurse,
+              fromStart: prev.start && !resume.spot,
               from,
               leaveAt: resume.at,
               aboard: !!aboard,
@@ -249,6 +253,7 @@ function travelBetweenQuestions(
               took: mins(resume.at, askedAt(q)),
               onBoard: [aboard, here.onBoard].filter((n): n is string => !!n),
               afterCurse,
+              fromStart: prev.start && !resume.spot,
               from,
               leaveAt: resume.at,
               aboard: !!aboard,
@@ -257,7 +262,7 @@ function travelBetweenQuestions(
         }
       }
     }
-    prev = { q, ...here }
+    prev = { left: leftAt(q), ...here }
   }
   return out
 }
@@ -272,6 +277,7 @@ function moveRanks(
   believedAt: (t: number) => Station[],
   asked: Map<string, number>,
   live: LiveDay | null,
+  askedFrom: Record<string, LatLng>,
 ): Map<string, MoveRank> {
   const out = new Map<string, MoveRank>()
   const day = timetables(net, live)
@@ -281,9 +287,10 @@ function moveRanks(
     const legs = [{ fastest: tr.fastest, took: tr.took }, ...(tr.ride ? [tr.ride] : [])]
     if (legs.some((l) => scheduleMismatch(l.fastest, l.took))) continue
     const { tt, sec } = day(tr.leaveAt)
-    const spot = spotOf(q)
+    const spot = spotOf(q, askedFrom)
     if (!tt || !spot) continue
-    const minutes = legs.reduce((m, l) => m + Math.max(l.fastest, l.took), 0)
+    // judged on the fastest trip: time spent beyond it shows on the travel line, not as a worse move
+    const minutes = legs.reduce((m, l) => m + l.fastest, 0)
     const toStation = minutesToStations(tt, tr.from, sec, tr.aboard)
     const r = rankMove(q, minutes, spot, believedAt(Math.max(tr.leaveAt, (asked.get(q.id) ?? q.createdAt) - 1)), STATIONS, toStation, paceFrom(tr.from, STATIONS, toStation))
     if (r) out.set(q.id, r)
@@ -583,13 +590,19 @@ function RoundView({
   const randomized = useMemo(() => new Set(setup.randomized ?? []), [setup.randomized])
   const leftEarly = useMemo(() => new Set(setup.leftEarly ?? []), [setup.leftEarly])
   const askAt = useMemo(() => askTimes(game.questions, game.gameSize, setup.askedAt), [game.questions, game.gameSize, setup.askedAt])
+  const askedFrom = useMemo(() => setup.askedFrom ?? {}, [setup.askedFrom])
+  const seekerStart = useMemo(() => {
+    const s = STATIONS.find((x) => x.id === setup.startStation)
+    const spot = setup.startSpot ?? (s ? { lat: s.lat, lon: s.lon } : null)
+    return spot && setup.startAt !== undefined ? { spot, at: setup.startAt } : null
+  }, [setup.startAt, setup.startStation, setup.startSpot])
   const travel = useMemo(
-    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live) : new Map<string, Travel>()),
-    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live],
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live, seekerStart, askedFrom) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live, seekerStart, askedFrom],
   )
   const ranks = useMemo(
-    () => (net && net !== 'none' ? moveRanks(net, questions, travel, (at) => remainingAt(base, game, questions, at), askAt, live) : new Map<string, MoveRank>()),
-    [net, questions, travel, base, game, askAt, live],
+    () => (net && net !== 'none' ? moveRanks(net, questions, travel, (at) => remainingAt(base, game, questions, at), askAt, live, askedFrom) : new Map<string, MoveRank>()),
+    [net, questions, travel, base, game, askAt, live, askedFrom],
   )
   const cursed = useMemo(
     () => cursedQuestions(questions, curses, askAt, leftEarly, onTrain, setup.startedAt ?? {}, setup.startAt),
@@ -732,14 +745,35 @@ function RoundView({
       ),
     [game.eliminationLog, t],
   )
+  // "Map: top move" on a ranked question: the stations still possible before it,
+  // split by the top move's answer at the hider's station (else the larger side).
+  const [altFor, setAltFor] = useState<string | null>(null)
+  const [fitKey, setFitKey] = useState(0)
+  const curQ = cur && !cur.endgame && cur.ev.kind === 'question' ? cur.ev.record : null
+  const alt = useMemo(() => {
+    const r = curQ && altFor === curQ.id ? ranks.get(curQ.id) : undefined
+    if (!curQ || !r || r.top === r.mine) return null
+    const sides = r.top.sides
+    let side = setup.hiderStation !== undefined ? sides[setup.hiderStation] : undefined
+    if (side === undefined) {
+      const count = new Map<number | string | boolean, number>()
+      for (const v of Object.values(sides)) count.set(v, (count.get(v) ?? 0) + 1)
+      side = [...count].sort((a, b) => b[1] - a[1])[0][0]
+    }
+    const keep = base.filter((s) => sides[s.id] === side)
+    const ids = new Set(keep.map((s) => s.id))
+    const at = STATIONS.find((s) => s.id === r.top.station)
+    return { q: curQ, rank: r, remaining: keep, eliminated: base.filter((s) => !ids.has(s.id)), at }
+  }, [curQ, altFor, ranks, base, setup.hiderStation])
   const pickedPoints = useMemo(() => {
     const pts: { label: string; point: LatLng; color: string }[] = []
     if (setup.hiderStation) {
       const h = STATIONS.find((s) => s.id === setup.hiderStation)
       if (h) pts.push({ label: `Hider: ${h.name}`, point: { lat: h.lat, lon: h.lon }, color: '#d97706' })
     }
+    if (alt?.at) pts.push({ label: `Top move: ${alt.rank.top.label} at ${alt.at.name}`, point: { lat: alt.at.lat, lon: alt.at.lon }, color: '#7c3aed' })
     return pts
-  }, [setup.hiderStation])
+  }, [setup.hiderStation, alt])
 
   function edit(patch: Partial<ReviewSetup>) {
     setSetup((s) => ({ ...s, ...patch }))
@@ -767,7 +801,7 @@ function RoundView({
         <div className="brand">{label}</div>
         {!editing && (
           <div className="counts">
-            <strong>{remaining.length}</strong> of {base.length} at {clock(t)}
+            <strong>{alt ? alt.remaining.length : remaining.length}</strong> of {base.length} {alt ? 'after the top move' : `at ${clock(t)}`}
           </div>
         )}
         <button className="review-back review-edit" disabled={saveMsg === 'Saving…'} onClick={() => (editing ? void done() : setEditing(true))}>
@@ -778,9 +812,9 @@ function RoundView({
         {!editing && (
         <div className="mapwrap">
           <MapView
-            viewResetKey={0}
-            remaining={endgameStation ? [endgameStation] : remaining}
-            eliminated={endgameStation ? base.filter((s) => s.id !== endgameStation.id) : eliminated}
+            viewResetKey={fitKey}
+            remaining={endgameStation ? [endgameStation] : alt ? alt.remaining : remaining}
+            eliminated={endgameStation ? base.filter((s) => s.id !== endgameStation.id) : alt ? alt.eliminated : eliminated}
             showEliminated
             satellite={false}
             starred={new Set()}
@@ -789,7 +823,7 @@ function RoundView({
             onPickLocation={noop}
             onToggleStar={noop}
             onToggleEliminate={noop}
-            records={records}
+            records={alt ? records.filter((q) => q.id !== alt.q.id) : records}
             preview={null}
             onClearPreview={noop}
             pickedPoints={pickedPoints}
@@ -899,6 +933,12 @@ function RoundView({
                       units={game.units}
                       on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t && !endgameSince(r.ev.at)}
                       onPick={() => setT(r.ev.at)}
+                      showAlt={r.ev.kind === 'question' && altFor === r.ev.record.id}
+                      askedNear={r.ev.kind === 'question' ? nearName(spotOf(r.ev.record, askedFrom)) : undefined}
+                      onShowAlt={(v) => {
+                        setAltFor(v && r.ev.kind === 'question' ? r.ev.record.id : null)
+                        setFitKey((k) => k + 1)
+                      }}
                     />
                   ),
                 )}
@@ -1011,7 +1051,7 @@ function RoundView({
                         />
                         randomized by hider
                       </label>
-                      {spotOf(q) && (
+                      {spotOf(q, askedFrom) && (
                         <label className="chk review-train">
                           <input
                             type="checkbox"
@@ -1041,6 +1081,18 @@ function RoundView({
                         left before the answer
                       </label>
                       <div className="qform review-times">
+                      {!spotOf(q) && (
+                        <AskedFrom
+                          value={askedFrom[q.id]}
+                          options={stationOptions}
+                          onChange={(v) => {
+                            const next = { ...askedFrom }
+                            if (v) next[q.id] = v
+                            else delete next[q.id]
+                            edit({ askedFrom: next })
+                          }}
+                        />
+                      )}
                       <div className="row">
                         <label>Logged</label>
                         <input
@@ -1205,6 +1257,9 @@ function TimelineRow({
   units,
   on,
   onPick,
+  showAlt,
+  onShowAlt,
+  askedNear,
 }: {
   ev: TimelineEvent
   travel?: Travel
@@ -1216,7 +1271,13 @@ function TimelineRow({
   units: 'imperial' | 'metric'
   on: boolean
   onPick: () => void
+  showAlt?: boolean
+  onShowAlt?: (show: boolean) => void
+  askedNear?: string
 }) {
+  const wait = travel
+    ? Math.max(0, travel.took - travel.fastest) + (travel.ride ? Math.max(0, travel.ride.took - travel.ride.fastest) : 0)
+    : 0
   const text =
     ev.kind === 'question'
       ? describeRecord(ev.record, units)
@@ -1239,7 +1300,7 @@ function TimelineRow({
       </div>
       {travel && (
         <div className="hint">
-          Fastest from {travel.afterCurse ? `where ${travel.afterCurse} was cleared` : 'last spot'}
+          Fastest from {travel.afterCurse ? `where ${travel.afterCurse} was cleared` : travel.fromStart ? 'the start' : 'last spot'}
           {travel.ride && ' to the thermometer start'}: {travel.fastest} min ({travel.via}) · took {travel.took} min
           {travel.onBoard.length > 0 && ` · asked on a train, counted from ${travel.onBoard.join(' and ')}`}
           {scheduleMismatch(travel.fastest, travel.took) ? (
@@ -1252,8 +1313,12 @@ function TimelineRow({
       {rank && (
         <div className="hint review-rank" title={`${rank.bits.toFixed(2)} bits from ${rank.left} stations · ${rank.pace.toFixed(1)} min per mile closer`}>
           Move <strong>#{rank.rank.toLocaleString()}</strong> of {rank.of.toLocaleString()} · {rank.lost} min lost
-          {rank.rank > 1 && ` · top: ${rank.best.label} at ${NAME.get(rank.best.station) ?? rank.best.station}, ${rank.best.minutes} min away`}
+          {wait > 0 && ` · ${wait} min before asking`}
+          {rank.rank > 1 && rank.top.station && ` · top: ${rank.top.label} at ${NAME.get(rank.top.station) ?? rank.top.station}`}
         </div>
+      )}
+      {rank && on && ev.kind === 'question' && (
+        <MoveCompare rank={rank} text={text} from={askedNear ?? 'where asked'} showAlt={showAlt} onShowAlt={onShowAlt} />
       )}
       {travel?.ride && (
         <div className="hint">
@@ -1266,6 +1331,71 @@ function TimelineRow({
         </div>
       )}
     </li>
+  )
+}
+
+// The move they made beside the best-scoring one, each score broken into its parts.
+function MoveCompare({ rank, text, from, showAlt, onShowAlt }: { rank: MoveRank; text: string; from: string; showAlt?: boolean; onShowAlt?: (show: boolean) => void }) {
+  const same = rank.top === rank.mine
+  const cols = same ? [rank.mine] : [rank.mine, rank.top]
+  const min = (v: number) => `${v < 0 ? '−' : ''}${Math.abs(Math.round(v))} min`
+  return (
+    <div className="review-compare" onClick={(e) => e.stopPropagation()}>
+      <table>
+        <thead>
+          <tr>
+            <th />
+            <th>Your move</th>
+            {!same && <th>Top move</th>}
+          </tr>
+        </thead>
+        <tbody>
+          <tr>
+            <th>Question</th>
+            <td>{text}</td>
+            {!same && <td>{rank.top.label}</td>}
+          </tr>
+          <tr>
+            <th>Asked at</th>
+            <td>{from}</td>
+            {!same && <td>{NAME.get(rank.top.station!) ?? rank.top.station}</td>}
+          </tr>
+          <tr>
+            <th>Fastest trip</th>
+            {cols.map((o, i) => <td key={i}>{min(o.minutes)}</td>)}
+          </tr>
+          <tr>
+            <th>Left after</th>
+            {cols.map((o, i) => <td key={i}>~{o.expectLeft.toFixed(1)} of {rank.left}</td>)}
+          </tr>
+          <tr>
+            <th>Info</th>
+            {cols.map((o, i) => <td key={i}>{o.bits.toFixed(2)} bits = {min(MINUTES_PER_BIT * o.bits)}</td>)}
+          </tr>
+          <tr>
+            <th>Distance</th>
+            {cols.map((o, i) => <td key={i}>{min(-o.away)}</td>)}
+          </tr>
+          <tr>
+            <th>Score</th>
+            {cols.map((o, i) => <td key={i}><strong>{min(o.score)}</strong></td>)}
+          </tr>
+        </tbody>
+      </table>
+      {same ? (
+        <div className="hint">No other move scored more than half a minute better.</div>
+      ) : (
+        <div className="review-compare-btns">
+          <button type="button" className={showAlt ? '' : 'on'} onClick={() => onShowAlt?.(false)}>
+            Map: your move
+          </button>
+          <button type="button" className={showAlt ? 'on' : ''} onClick={() => onShowAlt?.(true)}>
+            Map: top move
+          </button>
+          {showAlt && <div className="hint">Shows what the hider's answer would have left (the larger side if the hider's station isn't set).</div>}
+        </div>
+      )}
+    </div>
   )
 }
 
@@ -1427,6 +1557,37 @@ function AddQuestion({
       <button type="button" className="review-add-q" onClick={() => setOpen(false)}>
         Cancel
       </button>
+    </div>
+  )
+}
+
+// "Tasman", or "near Tasman" when the spot is over 300 m from the closest station.
+function nearName(spot: LatLng | null): string | undefined {
+  if (!spot) return undefined
+  let near: Station | null = null
+  let d = Infinity
+  for (const s of STATIONS) {
+    const m = haversineMeters(spot, s)
+    if (m < d) [near, d] = [s, m]
+  }
+  return near ? (d > 300 ? `near ${near.name}` : near.name) : undefined
+}
+
+// Where a question with no logged spot was asked: a station or an exact "lat, lon".
+function AskedFrom({ value, options, onChange }: { value?: LatLng; options: Station[]; onChange: (v?: LatLng) => void }) {
+  const station = value ? options.find((s) => s.lat === value.lat && s.lon === value.lon) : undefined
+  return (
+    <div className="row">
+      <label>Asked from</label>
+      <StationSelect
+        value={station?.id}
+        options={options}
+        onChange={(id) => {
+          const s = id ? options.find((o) => o.id === id) : undefined
+          onChange(s ? { lat: s.lat, lon: s.lon } : undefined)
+        }}
+      />
+      <SpotInput key={station?.id ?? 'spot'} value={station ? undefined : value} onChange={onChange} />
     </div>
   )
 }

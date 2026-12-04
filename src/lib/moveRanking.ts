@@ -144,7 +144,45 @@ export interface MoveRank {
   bits: number
   pace: number // minutes per mile closer to the stations still possible
   left: number // stations believed possible when they set off
-  best: { label: string; station: string; minutes: number }
+  mine: MoveOption // the move they made
+  top: MoveOption // the best-scoring move (theirs when rank is 1)
+}
+
+// One move's score, broken down: 12 min per bit − trip − pace × average miles left.
+export interface MoveOption {
+  label: string
+  station?: string // candidate station; none for the move they made
+  minutes: number
+  bits: number
+  expectLeft: number // stations left on average once answered
+  away: number // pace × average miles to the stations still possible
+  score: number
+  sides: Record<string, number | string | boolean> // believed station id -> which answer it gives
+}
+
+// Average size of the group the answer leaves, every station equally likely.
+export function expectedLeft(sides: ArrayLike<number | string | boolean>): number {
+  const n = sides.length
+  if (!n) return 0
+  const count = new Map<number | string | boolean, number>()
+  for (let i = 0; i < n; i++) count.set(sides[i], (count.get(sides[i]) ?? 0) + 1)
+  let sq = 0
+  for (const c of count.values()) sq += c * c
+  return sq / n
+}
+
+function option(label: string, station: string | undefined, minutes: number, believed: Station[], sides: (number | string | boolean)[], away: number): MoveOption {
+  const bits = bitsOf(sides)
+  return {
+    label,
+    station,
+    minutes,
+    bits,
+    expectLeft: expectedLeft(sides),
+    away,
+    score: MINUTES_PER_BIT * bits - minutes - away,
+    sides: Object.fromEntries(believed.map((s, i) => [s.id, sides[i]])),
+  }
 }
 
 // Rank the real move (question `q` at `spot` after `minutes` of travel) against every
@@ -164,7 +202,11 @@ export function rankMove(
   if (!sides) return null
   const bits = bitsOf(sides)
   const score = MINUTES_PER_BIT * bits - minutes - pace * meanMiles(spot, believed)
-  let best = { score, label: 'the move they made', station: '', minutes }
+  let best: { score: number; label: string; at?: Station; minutes: number; side?: (s: Station) => boolean | string | number } = {
+    score,
+    label: 'the move they made',
+    minutes,
+  }
   let better = 0
   let of = 1
   for (const c of spots) {
@@ -175,16 +217,18 @@ export function rankMove(
       const v = MINUTES_PER_BIT * bitsOf(believed.map(t.side)) - m - away
       of++
       if (v > score + 0.5) better++
-      if (v > best.score) best = { score: v, label: t.label, station: c.id, minutes: m }
+      if (v > best.score) best = { score: v, label: t.label, at: c, minutes: m, side: t.side }
     }
   }
+  const mine = option('the move they made', undefined, minutes, believed, sides, pace * meanMiles(spot, believed))
   return {
     rank: better + 1,
     of,
-    lost: Math.max(0, Math.round(best.score - score)),
+    lost: better ? Math.round(best.score - score) : 0,
     bits,
     pace,
     left: believed.length,
-    best: { label: best.label, station: best.station, minutes: Math.round(best.minutes) },
+    mine,
+    top: best.side && best.at && better > 0 ? option(best.label, best.at.id, best.minutes, believed, believed.map(best.side), pace * meanMiles(best.at, believed)) : mine,
   }
 }
