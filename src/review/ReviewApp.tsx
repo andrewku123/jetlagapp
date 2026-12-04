@@ -807,6 +807,7 @@ function RoundView({
                   else if (!q.active) flags.push('disabled in game')
                   return (
                     <li key={q.id}>
+                      <div className="review-qhead">
                       <label className="chk">
                         <input
                           type="checkbox"
@@ -821,6 +822,12 @@ function RoundView({
                         />
                         {clock(q.createdAt)} · {describeRecord(q, game.units)}
                       </label>
+                      {flags.map((f) => (
+                        <span key={f} className="tag">
+                          {f}
+                        </span>
+                      ))}
+                      </div>
                       <label className="chk review-train">
                         <input
                           type="checkbox"
@@ -913,11 +920,6 @@ function RoundView({
                         </div>
                       )}
                       </div>
-                      {flags.map((f) => (
-                        <span key={f} className="tag">
-                          {f}
-                        </span>
-                      ))}
                     </li>
                   )
                 })}
