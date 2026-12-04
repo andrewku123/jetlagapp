@@ -728,25 +728,21 @@ function RoundView({
           </nav>
           {tab === 'timeline' && (
             <div className="panel">
-              <p className="hint">
-                Move ranks (#X of N, minutes slower than best) aren't in yet. Each question shows the fastest transit time
-                from the previous question's spot, timed from when its answer came in (or when it was asked, if you left before the answer or asked from a train) to when the next question was asked. Tap a row to replay the map to that moment.
-              </p>
               {standIn && (
                 <p className="hint">
                   This game day isn't in the saved timetable, so times use the published schedule for {standIn} (same
                   weekday).
                 </p>
               )}
-              <p className="hint">
-                {liveState.status === 'ok'
-                  ? `Train times: the recorder's real times for ${liveState.matched + liveState.added} trains this day (${liveState.added} not in the published schedule); the published timetable for any train it didn't catch.`
-                  : liveState.status === 'loading'
-                    ? 'Loading the recorder\'s real train times…'
+              {liveState.status !== 'ok' && (
+                <p className="hint">
+                  {liveState.status === 'loading'
+                    ? "Loading the recorder's real train times…"
                     : liveState.status === 'error'
-                      ? "Couldn't reach the recorder, so train times are the published timetable."
-                      : 'The recorder has no train times for this round, so train times are the published timetable.'}
-              </p>
+                    ? "Couldn't reach the recorder, so train times are the published timetable."
+                    : 'The recorder has no train times for this round, so train times are the published timetable.'}
+                </p>
+              )}
               {events.length === 0 && <p className="hint">Nothing was logged in this round.</p>}
               <ul className="qlist review-timeline">
                 {rows.map((r) =>
@@ -796,12 +792,10 @@ function RoundView({
                 <label>Exact start</label>
                 <SpotInput value={setup.startSpot} onChange={(v) => edit({ startSpot: v })} />
               </div>
-              <p className="hint">Optional: paste the lat, lon where the last hider was found. The hider reach check runs from there instead of the start station.</p>
               <div className="row">
                 <label>Hider's station</label>
                 <StationSelect value={setup.hiderStation} options={stationOptions} onChange={(v) => edit({ hiderStation: v })} />
               </div>
-              <p className="hint">Only used to show which answers kept the hider's station; never in scoring.</p>
               <div className="row">
                 <label>Hider cutoff (min)</label>
                 <input
@@ -813,14 +807,13 @@ function RoundView({
               </div>
               <p className="hint">
                 {reach
-                  ? `Best case for the hider (3 m/s run in a straight line, instant transfers within 200 m, no wait to board), leaving at ${clock(reach.leave)}: ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min. Hand cross-outs of these made before the first question are tagged "hider could reach it".`
+                  ? `Hider could reach ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min, leaving at ${clock(reach.leave)}.`
                   : 'Set seekers released and the start station (or exact start) to check hand cross-outs against where the hider could have got to.'}
               </p>
               <div className="row">
                 <label>Endgame started</label>
                 <input type="datetime-local" value={toLocalInput(setup.endgameStartAt)} onChange={(e) => edit({ endgameStartAt: fromLocalInput(e.target.value) })} />
               </div>
-              <p className="hint">Questions from this time on are endgame: their eliminations still count, but they aren't ranked.</p>
               <div className="row">
                 <label>Hider found</label>
                 <input type="datetime-local" value={toLocalInput(setup.foundAt)} onChange={(e) => edit({ foundAt: fromLocalInput(e.target.value) })} />
@@ -834,7 +827,6 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "left before the answer" when you moved on right after asking: the next trip then starts at the ask time (always so for "asked on a train"). Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). For a thermometer, set "Started" to when you left its start pin: the trip there and the thermometer ride are then ranked separately. Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
               <AddQuestion
                 game={game}
                 date={setup.gameDate ?? pacificTime(round.savedAt).date}
@@ -1339,11 +1331,6 @@ function CurseEditor({
   return (
     <div className="review-curses">
       <h3>Curses</h3>
-      <p className="hint">
-        The window between cast and cleared is curse time: nothing in it is ranked. With where it was cleared, the trip
-        from there to the next question is ranked again. Places where it could be cleared are optional; with them, the
-        trip is checked against the fastest one. Hindsight places are only a side note.
-      </p>
       {curses.map((c, i) => (
         <div key={c.id} className="review-curse">
           <div className="row">
@@ -1366,7 +1353,6 @@ function CurseEditor({
             <label>Or exact spot</label>
             <SpotInput value={c.clearSpot} onChange={(v) => set(c.id, { clearSpot: v })} />
           </div>
-          <p className="hint">Paste "lat, lon" if it wasn't cleared at a station; it wins over the station.</p>
           <div className="row">
             <label>Seekers were at</label>
             <StationSelect value={c.fromStation} options={options} onChange={(v) => set(c.id, { fromStation: v })} />
