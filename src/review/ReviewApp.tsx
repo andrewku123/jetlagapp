@@ -34,6 +34,13 @@ const noop = () => {}
 
 // Where the seekers were when they asked. A thermometer is asked at its end
 // point, after walking from its start.
+function thermoStart(q: QuestionRecord): LatLng | null {
+  if (q.kind !== 'thermometer') return null
+  const lat = Number(q.params.fromLat)
+  const lon = Number(q.params.fromLon)
+  return Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? { lat, lon } : null
+}
+
 function spotOf(q: QuestionRecord): LatLng | null {
   const end = q.kind === 'thermometer'
   const lat = Number(end ? q.params.toLat : (q.params.fromLat ?? q.params.lat))
@@ -61,6 +68,9 @@ interface Travel {
   took: number
   via: string
   onBoard: string[]
+  // A thermometer with a started time: the stretch above ends at its start pin,
+  // and this is the ride from there to where it was asked.
+  ride?: { fastest: number; took: number; via: string }
 }
 
 function useNetwork(): NetworkFile | null | 'none' {
@@ -109,6 +119,7 @@ function travelBetweenQuestions(
   endgameAt?: number,
   randomized: Set<string> = new Set(),
   leftEarly: Set<string> = new Set(),
+  started: Record<string, number> = {},
 ): Map<string, Travel> {
   // Seekers move on once the previous answer is in (when it was logged), or as
   // soon as they asked if they left before the answer or asked from a train; the
@@ -117,36 +128,58 @@ function travelBetweenQuestions(
   const leftAt = (q: QuestionRecord) => (leftEarly.has(q.id) || onTrain.has(q.id) ? askedAt(q) : q.createdAt)
   const out = new Map<string, Travel>()
   const day = timetables(net)
+  const fastest = (from: LatLng, onBoard: string | undefined, to: LatLng, at: number) => {
+    const { tt, sec } = day(at)
+    if (!tt) return null
+    let secs: number
+    let legs: Leg[]
+    if (onBoard) {
+      // Already aboard: they ride on from the nearest station, on any train
+      // that left it up to 3 min before they asked.
+      const quick = rideOnTrip(tt, from, to, sec)
+      secs = quick.secs
+      legs = quick.legs
+    } else {
+      const a = earliestArrivals(tt, from, sec)
+      const best = arrivalAt(tt, a, to)
+      secs = best.at - sec
+      legs = best.station < 0 ? [] : legsTo(tt, a, best.station)
+    }
+    const rides = legs.flatMap((l) => (l.kind === 'ride' ? [l.route] : []))
+    return { fastest: Math.round(secs / 60), via: rides.length ? rides.join(' → ') : 'walking' }
+  }
+  const mins = (from: number, to: number) => Math.max(0, Math.round((to - from) / 60_000))
   let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
     const here = travelSpot(q, onTrain)
     if (!here) continue
     const { spot } = here
     if (endgameAt !== undefined && q.createdAt >= endgameAt) break
-    if (prev && !randomized.has(q.id) && !curseOver(curses, leftAt(prev.q), askedAt(q))) {
-      const { tt, sec } = day(leftAt(prev.q))
-      if (tt) {
-        let secs: number
-        let legs: Leg[]
-        if (prev.onBoard) {
-          // Already aboard: they ride on from the nearest station, on any train
-          // that left it up to 3 min before they asked.
-          const quick = rideOnTrip(tt, prev.spot, spot, sec)
-          secs = quick.secs
-          legs = quick.legs
-        } else {
-          const a = earliestArrivals(tt, prev.spot, sec)
-          const best = arrivalAt(tt, a, spot)
-          secs = best.at - sec
-          legs = best.station < 0 ? [] : legsTo(tt, a, best.station)
+    if (prev && !randomized.has(q.id)) {
+      const from = leftAt(prev.q)
+      const startSpot = thermoStart(q)
+      const startAt = started[q.id]
+      const split = startSpot && startAt !== undefined && startAt > from && startAt < askedAt(q)
+      if (split) {
+        const toStart = curseOver(curses, from, startAt) ? null : fastest(prev.spot, prev.onBoard, startSpot, from)
+        const ride = curseOver(curses, startAt, askedAt(q)) ? null : fastest(startSpot, undefined, spot, startAt)
+        if (toStart) {
+          out.set(q.id, {
+            ...toStart,
+            took: mins(from, startAt),
+            onBoard: prev.onBoard ? [prev.onBoard] : [],
+            ...(ride && { ride: { ...ride, took: mins(startAt, askedAt(q)) } }),
+          })
         }
-        const rides = legs.flatMap((l) => (l.kind === 'ride' ? [l.route] : []))
-        out.set(q.id, {
-          fastest: Math.round(secs / 60),
-          took: Math.max(0, Math.round((askedAt(q) - leftAt(prev.q)) / 60_000)),
-          via: rides.length ? rides.join(' → ') : 'walking',
-          onBoard: [prev.onBoard, here.onBoard].filter((n): n is string => !!n),
-        })
+      } else if (!curseOver(curses, from, askedAt(q))) {
+        const best = fastest(prev.spot, prev.onBoard, spot, from)
+        if (best) {
+          out.set(q.id, {
+            ...best,
+            took: mins(from, askedAt(q)),
+            onBoard: [prev.onBoard, here.onBoard].filter((n): n is string => !!n),
+          })
+        }
       }
     }
     prev = { q, ...here }
@@ -388,8 +421,8 @@ function RoundView({
   const leftEarly = useMemo(() => new Set(setup.leftEarly ?? []), [setup.leftEarly])
   const askAt = useMemo(() => askTimes(game.questions, game.gameSize, setup.askedAt), [game.questions, game.gameSize, setup.askedAt])
   const travel = useMemo(
-    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly) : new Map<string, Travel>()),
-    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly],
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt],
   )
   const cursed = useMemo(() => cursedQuestions(questions, curses, setup.startAt), [questions, curses, setup.startAt])
   const trips = useMemo(
@@ -634,7 +667,7 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "left before the answer" when you moved on right after asking: the next trip then starts at the ask time (always so for "asked on a train"). Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
+              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "left before the answer" when you moved on right after asking: the next trip then starts at the ask time (always so for "asked on a train"). Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). For a thermometer, set "Started" to when you left its start pin: the trip there and the thermometer ride are then ranked separately. Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
               <ul className="qlist">
                 {game.questions.map((q, i) => {
                   const flags: string[] = []
@@ -734,6 +767,23 @@ function RoundView({
                         />
                         {setup.askedAt?.[q.id] === undefined && q.askedAt === undefined && <span className="hint">assumed</span>}
                       </div>
+                      {thermoStart(q) && (
+                        <div className="row">
+                          <label>Started</label>
+                          <input
+                            type="time"
+                            value={toLocalInput(setup.startedAt?.[q.id]).slice(11)}
+                            onChange={(e) => {
+                              const next = { ...setup.startedAt }
+                              const at = e.target.value ? fromLocalInput(`${pacificTime(q.createdAt).date}T${e.target.value}`) : undefined
+                              if (at === undefined) delete next[q.id]
+                              else next[q.id] = at
+                              edit({ startedAt: next })
+                            }}
+                          />
+                          <span className="hint">at start pin</span>
+                        </div>
+                      )}
                       </div>
                       {flags.map((f) => (
                         <span key={f} className="tag">
@@ -874,12 +924,22 @@ function TimelineRow({
       </div>
       {travel && (
         <div className="hint">
-          Fastest from last spot: {travel.fastest} min ({travel.via}) · took {travel.took} min
+          Fastest from last spot{travel.ride && ' to the thermometer start'}: {travel.fastest} min ({travel.via}) · took {travel.took} min
           {travel.onBoard.length > 0 && ` · asked on a train, counted from ${travel.onBoard.join(' and ')}`}
           {scheduleMismatch(travel.fastest, travel.took) ? (
             <span className="tag">schedule mismatch, not counted</span>
           ) : (
             travel.fastest > travel.took && ' · beat the estimate, 0 min lost'
+          )}
+        </div>
+      )}
+      {travel?.ride && (
+        <div className="hint">
+          Thermometer ride, fastest: {travel.ride.fastest} min ({travel.ride.via}) · took {travel.ride.took} min
+          {scheduleMismatch(travel.ride.fastest, travel.ride.took) ? (
+            <span className="tag">schedule mismatch, not counted</span>
+          ) : (
+            travel.ride.fastest > travel.ride.took && ' · beat the estimate, 0 min lost'
           )}
         </div>
       )}
