@@ -311,7 +311,8 @@ reference — station name lengths, which altitude bands each station's hiding
 zone reaches, counties, cities, in-play
 airports and the POI inventory — with a 14-row **question log** filling the rest
 of the page. It reads the same data files the app does, so the
-card can't disagree with the board.
+card can't disagree with the board. On the Bay Area map it prints a weekday and a
+weekend card, since the stations and lines in play differ by day.
 
 ## Map drawing tools (toolbox)
 

@@ -9,10 +9,12 @@ on:
       - closed
 
 # contents: write to push the preview into gh-pages; pull-requests: write so the
-# action can leave the preview-link comment.
+# action can leave the preview-link comment; pages: write so a failed Pages
+# build can be re-requested.
 permissions:
   contents: write
   pull-requests: write
+  pages: write
 
 # One group per PR branch, so a preview only ever supersedes an older preview
 # of the same PR and can never cancel a pending production deploy. Concurrent
@@ -42,3 +44,13 @@ jobs:
           preview-branch: gh-pages
           umbrella-dir: pr-preview
           qr-code: true
+      # Same check as the main deploy (deploy.yml): wait until Pages serves this
+      # preview, re-requesting the build if it fails.
+      - name: Wait for the preview to go live
+        if: github.event.action != 'closed'
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/pr-preview/pr-${{ github.event.number }}/version.json
+          EXPECT_FILE: dist/version.json
+          TIMEOUT_MIN: 20
+        run: node scripts/ensure_pages_live.mjs
