@@ -6,6 +6,7 @@
   --text: #e6eaef;
   --muted: #93a0ad;
   --accent: #2f81f7;
+  --chevron: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23e6eaef' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
   font-family: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
 }
 
@@ -87,11 +88,11 @@ body { background: var(--bg); color: var(--text); }
 /* field-sizing shrinks the select to the selected name; without it a native
    select is as wide as its longest option ("Washington DC" pads out "SF Muni").
    Unsupported browsers keep that wider default.
-   The native arrow is replaced by a drawn chevron so its gap to the right
-   edge is ours to set (the native one sat flush against it). */
+   The native arrow is replaced by the drawn --chevron (see :root) so its gap
+   to the right edge is ours to set (the native one sat flush against it). */
 .region-pick select {
   appearance: none; -webkit-appearance: none;
-  background: var(--panel2) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%23e6eaef' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") no-repeat right 8px center;
+  background: var(--panel2) var(--chevron) no-repeat right 8px center;
   color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 5px 26px 5px 8px; cursor: pointer; font: inherit; font-size: 13px; field-sizing: content;
 }
 /* hiding-zone curse control (Prosperous / Tiny Home) */
@@ -152,8 +153,10 @@ body { background: var(--bg); color: var(--text); }
 }
 .draw-radius { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-top: 8px; color: var(--muted); }
 .draw-radius select {
-  flex: 1; min-width: 0; background: var(--panel2); color: var(--text);
-  border: 1px solid var(--line); border-radius: 6px; padding: 4px;
+  flex: 1; min-width: 0; color: var(--text);
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  background: var(--panel2) var(--chevron) no-repeat right 8px center;
+  border: 1px solid var(--line); border-radius: 6px; padding: 4px 26px 4px 6px;
 }
 .draw-colors { display: flex; gap: 6px; margin-top: 8px; }
 /* inside the tools row the swatches stack vertically, centered next to the icons */
@@ -236,6 +239,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 /* min-width:0 lets the <select> shrink below its longest option so the row
    never forces the sidebar to scroll horizontally */
 .qform select, .qform input { flex: 1; min-width: 0; box-sizing: border-box; background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px; }
+.qform select {
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  background: var(--panel2) var(--chevron) no-repeat right 10px center; padding-right: 28px;
+}
 .qform .coord { flex: 1; font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .qform .coordpick { margin: 8px 0; }
 .qform .coordpick .row { margin: 4px 0; }
@@ -512,6 +519,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   .tabs button { padding: 13px 4px; font-size: 13px; }
   .seg button { padding: 9px 14px; font-size: 15px; }
   .qform select, .qform input { padding: 11px; font-size: 16px; } /* 16px avoids iOS zoom */
+  .qform select { padding-right: 32px; background-position: right 12px center; }
   .qform label { width: 86px; }
   button.primary { padding: 13px; }
   .toggles button, .qactions button { padding: 9px 12px; }
