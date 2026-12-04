@@ -37,10 +37,12 @@ export function nextStep({ live, expected, latest, now, lastRebuildAt, rebuilds 
   return 'wait'
 }
 
-async function main() {
-  const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo, VERSION_URL: versionUrl } = process.env
-  const expected = JSON.parse(readFileSync(process.env.EXPECT_FILE ?? 'dist/version.json', 'utf8')).build
-  const deadline = Date.now() + Number(process.env.TIMEOUT_MIN ?? 30) * 60_000
+// Resolves true once the build is live, false on timeout. `io` is swapped out in tests.
+export async function ensureLive(env, io = { fetch, now: Date.now, sleep: (ms) => new Promise((r) => setTimeout(r, ms)), log: console.log }) {
+  const { fetch, now: clock, sleep, log } = io
+  const { GITHUB_TOKEN: token, GITHUB_REPOSITORY: repo, VERSION_URL: versionUrl } = env
+  const expected = JSON.parse(readFileSync(env.EXPECT_FILE ?? 'dist/version.json', 'utf8')).build
+  const deadline = clock() + Number(env.TIMEOUT_MIN ?? 30) * 60_000
   const api = async (method, path, body) => {
     const res = await fetch(`https://api.github.com/repos/${repo}${path}`, {
       method,
@@ -56,7 +58,7 @@ async function main() {
   }
   const liveBuild = async () => {
     try {
-      const res = await fetch(`${versionUrl}?t=${Date.now()}`, { cache: 'no-store' })
+      const res = await fetch(`${versionUrl}?t=${clock()}`, { cache: 'no-store' })
       return res.ok ? (await res.json()).build : null
     } catch {
       return null
@@ -82,35 +84,37 @@ async function main() {
       : `POST /pages/builds -> ${req.status}; gh-pages moved under us (${moved.status}), its push starts a build`
   }
 
-  console.log(`waiting for ${versionUrl} to serve build ${expected}`)
+  log(`waiting for ${versionUrl} to serve build ${expected}`)
   let rebuilds = 0
   // Our publish push already started a build, so treat it as the first request.
-  let lastRebuildAt = Date.now()
+  let lastRebuildAt = clock()
   let lastLine = ''
   for (;;) {
     const live = await liveBuild()
     const latest = (await api('GET', '/pages/builds/latest')).data
-    const now = Date.now()
+    const now = clock()
     const step = nextStep({ live, expected, latest, now, lastRebuildAt, rebuilds })
     const line = `live=${live} latest build ${latest?.commit?.slice(0, 7)} ${latest?.status}` +
       (latest?.error?.message ? ` (${latest.error.message})` : '')
-    if (line !== lastLine) console.log(line)
+    if (line !== lastLine) log(line)
     lastLine = line
     if (step === 'done') {
-      console.log(`live site serves ${expected}` + (rebuilds ? ` after ${rebuilds} rebuild request(s)` : ''))
-      return
+      log(`live site serves ${expected}` + (rebuilds ? ` after ${rebuilds} rebuild request(s)` : ''))
+      return true
     }
     if (now > deadline) {
-      console.error(`::error::Pages still serves ${live}, not ${expected}, after ${rebuilds} rebuild request(s)`)
-      process.exit(1)
+      log(`::error::Pages still serves ${live}, not ${expected}, after ${rebuilds} rebuild request(s)`)
+      return false
     }
     if (step === 'rebuild') {
-      console.log(`::warning::Pages build ${latest?.status} without serving ${expected}; ${await requestBuild()}`)
+      log(`::warning::Pages build ${latest?.status} without serving ${expected}; ${await requestBuild()}`)
       rebuilds++
-      lastRebuildAt = Date.now()
+      lastRebuildAt = clock()
     }
-    await new Promise((r) => setTimeout(r, POLL_MS))
+    await sleep(POLL_MS)
   }
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) await main()
+if (import.meta.url === pathToFileURL(process.argv[1]).href) {
+  if (!(await ensureLive(process.env))) process.exit(1)
+}
