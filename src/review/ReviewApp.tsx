@@ -584,6 +584,7 @@ function RoundView({
   const rows = useMemo(
     () =>
       [
+        ...(setup.endgameStartAt !== undefined ? [{ at: setup.endgameStartAt, endgame: true as const }] : []),
         ...events.map((ev, i) => ({ at: ev.at, ev, i })),
         ...curses.map((c) => ({ at: c.startAt, curse: c })),
       ]
@@ -598,7 +599,7 @@ function RoundView({
           } else out.push(r)
           return out
         }, []),
-    [events, curses],
+    [events, curses, setup.endgameStartAt],
   )
 
   const first = events[0]?.at ?? round.savedAt
@@ -609,15 +610,46 @@ function RoundView({
     () => events.filter((e): e is Extract<TimelineEvent, { kind: 'question' }> => e.kind === 'question'),
     [events],
   )
-  const step = asked.reduce((k, e, i) => (e.at <= t ? i : k), -1)
-  const cur = step >= 0 ? asked[step] : null
-  const go = (i: number) => setT(i < 0 ? first - 1 : asked[Math.min(i, asked.length - 1)].at)
+  // Prev/Next stops: each question, plus the endgame start (before a question asked at the same moment)
+  const stops = useMemo(
+    () =>
+      [
+        ...asked.map((q, n) => ({ at: q.at, q, n })),
+        ...(setup.endgameStartAt !== undefined ? [{ at: setup.endgameStartAt, q: null, n: -1 }] : []),
+      ].sort((a, b) => a.at - b.at || (a.q ? 1 : 0) - (b.q ? 1 : 0)),
+    [asked, setup.endgameStartAt],
+  )
+  const step = stops.reduce((k, e, i) => (e.at <= t ? i : k), -1)
+  const cur = step >= 0 ? stops[step] : null
+  const go = (i: number) => setT(i < 0 ? Math.min(first, stops[0]?.at ?? first) - 1 : stops[Math.min(i, stops.length - 1)].at)
   const remaining = useMemo(() => remainingAt(base, game, questions, t), [base, game, questions, t])
   const eliminated = useMemo(() => {
     const keep = new Set(remaining.map((s) => s.id))
     return base.filter((s) => !keep.has(s.id))
   }, [base, remaining])
-  const records = useMemo(() => questions.filter((q) => q.createdAt <= t).map(asActive), [questions, t])
+  // Past the endgame start the map shows the endgame board, like the game does:
+  // one station's hiding zone, with endgame questions shaded inside it (no
+  // stripes). The station is the hider's (Setup), else the one the board locked
+  // endgame onto, else the only one left.
+  const inEndgame = setup.endgameStartAt !== undefined && t >= setup.endgameStartAt
+  const endgameStation = useMemo(() => {
+    if (!inEndgame) return null
+    const id = setup.hiderStation ?? game.endgame ?? (remaining.length === 1 ? remaining[0].id : null)
+    return (id && STATIONS.find((s) => s.id === id)) || null
+  }, [inEndgame, setup.hiderStation, game.endgame, remaining])
+  // the endgame start falls after `at` and the replay has reached it (its row is the current one)
+  const endgameSince = (at: number) => setup.endgameStartAt !== undefined && setup.endgameStartAt > at && setup.endgameStartAt <= t
+  const records = useMemo(
+    () =>
+      questions
+        .filter((q) => q.createdAt <= t)
+        .map((q) => {
+          const rec = asActive(q)
+          const endgame = setup.endgameStartAt !== undefined && q.createdAt >= setup.endgameStartAt
+          return endgame === !!rec.endgame ? rec : { ...rec, endgame }
+        }),
+    [questions, t, setup.endgameStartAt],
+  )
   const manualAt = useMemo(
     () =>
       new Set(
@@ -672,8 +704,8 @@ function RoundView({
         <div className="mapwrap">
           <MapView
             viewResetKey={0}
-            remaining={remaining}
-            eliminated={eliminated}
+            remaining={endgameStation ? [endgameStation] : remaining}
+            eliminated={endgameStation ? base.filter((s) => s.id !== endgameStation.id) : eliminated}
             showEliminated
             satellite={false}
             starred={new Set()}
@@ -692,7 +724,7 @@ function RoundView({
             onUpdateAnnotation={noop}
             onMovePoint={noop}
             onClearAnnotations={noop}
-            endgameStation={null}
+            endgameStation={endgameStation}
             hidingRadiusMi={hidingRadiusMi(game.gameSize, game.zoneCurses)}
             stripes
             focusTarget={null}
@@ -713,18 +745,25 @@ function RoundView({
               ‹ Prev
             </button>
             <div className="review-now">
-              {cur ? (
+              {cur?.q ? (
                 <>
                   <span className="hint">
-                    Q{step + 1} of {asked.length} · {clock(cur.at)} · {cur.before === cur.left ? `${cur.left} left` : `${cur.before} → ${cur.left} left`}
+                    Q{cur.n + 1} of {asked.length} · {clock(cur.at)} · {cur.q.before === cur.q.left ? `${cur.q.left} left` : `${cur.q.before} → ${cur.q.left} left`}
                   </span>
-                  <div>{describeRecord(cur.record, game.units)}</div>
+                  <div>{describeRecord(cur.q.record, game.units)}</div>
+                </>
+              ) : cur ? (
+                <>
+                  <span className="hint">
+                    {clock(cur.at)} · {remaining.length} left
+                  </span>
+                  <div>Endgame started{endgameStation ? `: ${endgameStation.name}` : ''}</div>
                 </>
               ) : (
                 <span className="hint">{asked.length ? 'Start, before the first question' : 'No questions logged'}</span>
               )}
             </div>
-            <button onClick={() => go(step + 1)} disabled={step >= asked.length - 1}>
+            <button onClick={() => go(step + 1)} disabled={step >= stops.length - 1}>
               Next ›
             </button>
           </div>
@@ -754,9 +793,16 @@ function RoundView({
                       key={`g-${r.group[0].i}`}
                       group={r.group}
                       couldReach={couldReach}
-                      on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t}
+                      on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t && !endgameSince(r.group[0].ev.at)}
                       onPick={() => setT(r.group[r.group.length - 1].ev.at)}
                     />
+                  ) : 'endgame' in r ? (
+                    <li key="endgame" className={inEndgame && (events.find((e) => e.at > r.at)?.at ?? Infinity) > t ? 'review-on' : ''} onClick={() => setT(r.at)}>
+                      <div className="qtext">
+                        <span className="review-time">{clock(r.at)}</span> Endgame started{endgameStation ? `: ${endgameStation.name}` : ''}
+                        <span className="tag">endgame</span>
+                      </div>
+                    </li>
                   ) : 'curse' in r ? (
                     <CurseRow key={`c-${r.curse.id}`} curse={r.curse} trips={trips.get(r.curse.id)} on={r.curse.startAt <= t && r.curse.endAt > t} onPick={() => setT(Math.min(Math.max(r.curse.startAt, first), last))} />
                   ) : (
@@ -769,7 +815,7 @@ function RoundView({
                       randomized={r.ev.kind === 'question' && randomized.has(r.ev.record.id)}
                       reachable={couldReach(r.ev)}
                       units={game.units}
-                      on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t}
+                      on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t && !endgameSince(r.ev.at)}
                       onPick={() => setT(r.ev.at)}
                     />
                   ),
@@ -1062,7 +1108,7 @@ function StationSelect({ value, options, onChange }: { value?: string; options: 
 }
 
 type EventRow = { at: number; ev: TimelineEvent; i: number }
-type Row = EventRow | { at: number; curse: ReviewCurse } | { at: number; group: EventRow[] }
+type Row = EventRow | { at: number; curse: ReviewCurse } | { at: number; group: EventRow[] } | { at: number; endgame: true }
 
 function TimelineRow({
   ev,
