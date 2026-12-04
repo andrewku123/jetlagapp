@@ -1,18 +1,12 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
-import MapView from "../components/MapView";
-import { describeRecord } from "../lib/describe";
-import { emptyGame, loadGame, saveGame } from "../lib/storage";
-import { hidingRadiusMi } from "../lib/hidingZone";
-import { haversineMeters } from "../lib/geo";
-import { countyAt } from "../lib/counties";
-import { ELIGIBLE_HEADWAY_MIN } from "../data/questionSets";
-import {
-  ACTIVE_REGION_ID,
-  MAP_NAME,
-  REGIONS,
-  setActiveRegion,
-  stationsData,
-} from "../data/regions";
+import { useCallback, useEffect, useMemo, useState } from 'react'
+import MapView from '../components/MapView'
+import { describeRecord } from '../lib/describe'
+import { emptyGame, loadGame, saveGame } from '../lib/storage'
+import { hidingRadiusMi } from '../lib/hidingZone'
+import { haversineMeters } from '../lib/geo'
+import { countyAt } from '../lib/counties'
+import { ELIGIBLE_HEADWAY_MIN } from '../data/questionSets'
+import { ACTIVE_REGION_ID, MAP_NAME, REGIONS, setActiveRegion, stationsData } from '../data/regions'
 import {
   deleteRound,
   exportRound,
@@ -28,133 +22,89 @@ import {
   saveSetup,
   type ReviewRound,
   type ReviewSetup,
-} from "../lib/reviewRounds";
-import {
-  asActive,
-  askTimes,
-  buildTimeline,
-  scheduleMismatch,
-  countedQuestions,
-  remainingAt,
-  REVIEW_CUTOFF_MIN,
-  type TimelineEvent,
-} from "../lib/reviewTimeline";
-import {
-  arrivalAt,
-  dayTimetable,
-  earliestArrivals,
-  legsTo,
-  pacificTime,
-  rideOnTrip,
-  serviceDate,
-  type DayTimetable,
-  type Leg,
-  type NetworkFile,
-} from "../lib/transitNetwork";
-import {
-  curseMinutes,
-  curseOrigin,
-  curseOver,
-  fastestClear,
-  parseSpot,
-  resumeAfterCurse,
-  type ClearTrip,
-  type ReviewCurse,
-} from "../lib/reviewCurses";
-import type { LatLng, QuestionRecord, Station } from "../types";
+} from '../lib/reviewRounds'
+import { asActive, askTimes, buildTimeline, scheduleMismatch, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
+import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, rideOnTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
+import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
+import type { LatLng, QuestionRecord, Station } from '../types'
 
-const STATIONS = stationsData as Station[];
-const NAME = new Map(STATIONS.map((s) => [s.id, s.name]));
-const noop = () => {};
+const STATIONS = stationsData as Station[]
+const NAME = new Map(STATIONS.map((s) => [s.id, s.name]))
+const noop = () => {}
 
 // Where the seekers were when they asked. A thermometer is asked at its end
 // point, after walking from its start.
 function thermoStart(q: QuestionRecord): LatLng | null {
-  if (q.kind !== "thermometer") return null;
-  const lat = Number(q.params.fromLat);
-  const lon = Number(q.params.fromLon);
-  return Number.isFinite(lat) &&
-    Number.isFinite(lon) &&
-    (lat !== 0 || lon !== 0)
-    ? { lat, lon }
-    : null;
+  if (q.kind !== 'thermometer') return null
+  const lat = Number(q.params.fromLat)
+  const lon = Number(q.params.fromLon)
+  return Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? { lat, lon } : null
 }
 
 function spotOf(q: QuestionRecord): LatLng | null {
-  const end = q.kind === "thermometer";
-  const lat = Number(end ? q.params.toLat : (q.params.fromLat ?? q.params.lat));
-  const lon = Number(end ? q.params.toLon : (q.params.fromLon ?? q.params.lon));
-  return Number.isFinite(lat) &&
-    Number.isFinite(lon) &&
-    (lat !== 0 || lon !== 0)
-    ? { lat, lon }
-    : null;
+  const end = q.kind === 'thermometer'
+  const lat = Number(end ? q.params.toLat : (q.params.fromLat ?? q.params.lat))
+  const lon = Number(end ? q.params.toLon : (q.params.fromLon ?? q.params.lon))
+  return Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? { lat, lon } : null
 }
 
 // A question asked from a moving train (ticked in cleanup, or a spot in the
 // water like the Transbay Tube) counts travel from the nearest station.
-function travelSpot(
-  q: QuestionRecord,
-  onTrain: Set<string>,
-): { spot: LatLng; onBoard?: string } | null {
-  const spot = spotOf(q);
-  if (!spot) return null;
-  if (!onTrain.has(q.id) && countyAt(spot)) return { spot };
-  let near: Station | null = null;
-  let d = Infinity;
+function travelSpot(q: QuestionRecord, onTrain: Set<string>): { spot: LatLng; onBoard?: string } | null {
+  const spot = spotOf(q)
+  if (!spot) return null
+  if (!onTrain.has(q.id) && countyAt(spot)) return { spot }
+  let near: Station | null = null
+  let d = Infinity
   for (const s of STATIONS) {
-    const m = haversineMeters(spot, s);
-    if (m < d) [near, d] = [s, m];
+    const m = haversineMeters(spot, s)
+    if (m < d) [near, d] = [s, m]
   }
-  return near
-    ? { spot: { lat: near.lat, lon: near.lon }, onBoard: near.name }
-    : { spot };
+  return near ? { spot: { lat: near.lat, lon: near.lon }, onBoard: near.name } : { spot }
 }
 
 interface Travel {
-  fastest: number; // minutes, leaving the previous spot when its answer came in (or when asked, if they left early)
-  took: number;
-  via: string;
-  onBoard: string[];
-  afterCurse?: string; // counted from where this curse was cleared, at the clear
+  fastest: number // minutes, leaving the previous spot when its answer came in (or when asked, if they left early)
+  took: number
+  via: string
+  onBoard: string[]
+  afterCurse?: string // counted from where this curse was cleared, at the clear
   // A thermometer with a started time: the stretch above ends at its start pin,
   // and this is the ride from there to where it was asked.
-  ride?: { fastest: number; took: number; via: string };
+  ride?: { fastest: number; took: number; via: string }
 }
 
-function useNetwork(): NetworkFile | null | "none" {
-  const [net, setNet] = useState<NetworkFile | null | "none">(null);
+function useNetwork(): NetworkFile | null | 'none' {
+  const [net, setNet] = useState<NetworkFile | null | 'none'>(null)
   useEffect(() => {
-    let live = true;
+    let live = true
     fetch(`${import.meta.env.BASE_URL}transit/${ACTIVE_REGION_ID}.json`)
-      .then((r): Promise<NetworkFile | "none"> | "none" =>
-        r.ok ? r.json() : "none",
-      )
-      .catch((): "none" => "none")
+      .then((r): Promise<NetworkFile | 'none'> | 'none' => (r.ok ? r.json() : 'none'))
+      .catch((): 'none' => 'none')
       .then((n) => {
-        if (live) setNet(n);
-      });
+        if (live) setNet(n)
+      })
     return () => {
-      live = false;
-    };
-  }, []);
-  return net;
+      live = false
+    }
+  }, [])
+  return net
 }
 
 // One timetable per game day, read on a stand-in day when the saved file
 // doesn't cover it.
-const dayCache = new WeakMap<NetworkFile, Map<string, DayTimetable | null>>();
+const dayCache = new WeakMap<NetworkFile, Map<string, DayTimetable | null>>()
 function timetables(net: NetworkFile) {
-  let days = dayCache.get(net);
-  if (!days) dayCache.set(net, (days = new Map()));
+  let days = dayCache.get(net)
+  if (!days) dayCache.set(net, (days = new Map()))
   return (t: number) => {
-    const { date, sec } = pacificTime(t);
+    const { date, sec } = pacificTime(t)
     if (!days.has(date)) {
-      const d = serviceDate(net, date);
-      days.set(date, d ? dayTimetable(net, d, STATIONS) : null);
+      const d = serviceDate(net, date)
+      days.set(date, d ? dayTimetable(net, d, STATIONS) : null)
     }
-    return { tt: days.get(date) ?? null, sec };
-  };
+    return { tt: days.get(date) ?? null, sec }
+  }
 }
 
 // Fastest transit time between consecutive question spots, against how long it
@@ -176,100 +126,75 @@ function travelBetweenQuestions(
   // Seekers move on once the previous answer is in (when it was logged), or as
   // soon as they asked if they left before the answer or asked from a train; the
   // trip ends when the next question is asked.
-  const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt;
-  const leftAt = (q: QuestionRecord) =>
-    leftEarly.has(q.id) || onTrain.has(q.id) ? askedAt(q) : q.createdAt;
-  const out = new Map<string, Travel>();
-  const day = timetables(net);
-  const fastest = (
-    from: LatLng,
-    onBoard: string | undefined,
-    to: LatLng,
-    at: number,
-  ) => {
-    const { tt, sec } = day(at);
-    if (!tt) return null;
-    let secs: number;
-    let legs: Leg[];
+  const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
+  const leftAt = (q: QuestionRecord) => (leftEarly.has(q.id) || onTrain.has(q.id) ? askedAt(q) : q.createdAt)
+  const out = new Map<string, Travel>()
+  const day = timetables(net)
+  const fastest = (from: LatLng, onBoard: string | undefined, to: LatLng, at: number) => {
+    const { tt, sec } = day(at)
+    if (!tt) return null
+    let secs: number
+    let legs: Leg[]
     if (onBoard) {
       // Already aboard: they ride on from the nearest station, on any train
       // that left it up to 3 min before they asked.
-      const quick = rideOnTrip(tt, from, to, sec);
-      secs = quick.secs;
-      legs = quick.legs;
+      const quick = rideOnTrip(tt, from, to, sec)
+      secs = quick.secs
+      legs = quick.legs
     } else {
-      const a = earliestArrivals(tt, from, sec);
-      const best = arrivalAt(tt, a, to);
-      secs = best.at - sec;
-      legs = best.station < 0 ? [] : legsTo(tt, a, best.station);
+      const a = earliestArrivals(tt, from, sec)
+      const best = arrivalAt(tt, a, to)
+      secs = best.at - sec
+      legs = best.station < 0 ? [] : legsTo(tt, a, best.station)
     }
-    const rides = legs.flatMap((l) => (l.kind === "ride" ? [l.route] : []));
-    return {
-      fastest: Math.round(secs / 60),
-      via: rides.length ? rides.join(" → ") : "walking",
-    };
-  };
-  const mins = (from: number, to: number) =>
-    Math.max(0, Math.round((to - from) / 60_000));
-  let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null;
+    const rides = legs.flatMap((l) => (l.kind === 'ride' ? [l.route] : []))
+    return { fastest: Math.round(secs / 60), via: rides.length ? rides.join(' → ') : 'walking' }
+  }
+  const mins = (from: number, to: number) => Math.max(0, Math.round((to - from) / 60_000))
+  let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
-    const here = travelSpot(q, onTrain);
-    if (!here) continue;
-    const { spot } = here;
-    if (endgameAt !== undefined && q.createdAt >= endgameAt) break;
+    const here = travelSpot(q, onTrain)
+    if (!here) continue
+    const { spot } = here
+    if (endgameAt !== undefined && q.createdAt >= endgameAt) break
     if (prev && !randomized.has(q.id)) {
-      const left = leftAt(prev.q);
-      const startSpot = thermoStart(q);
-      const startAt = started[q.id];
-      const split =
-        startSpot &&
-        startAt !== undefined &&
-        startAt > left &&
-        startAt < askedAt(q);
-      const resume = resumeAfterCurse(
-        curses,
-        left,
-        split ? startAt : askedAt(q),
-        STATIONS,
-      );
+      const left = leftAt(prev.q)
+      const startSpot = thermoStart(q)
+      const startAt = started[q.id]
+      const split = startSpot && startAt !== undefined && startAt > left && startAt < askedAt(q)
+      const resume = resumeAfterCurse(curses, left, split ? startAt : askedAt(q), STATIONS)
       if (resume) {
-        const from = resume.spot ?? prev.spot;
-        const aboard = resume.spot ? undefined : prev.onBoard;
-        const afterCurse = resume.curse
-          ? resume.curse.name || "the curse"
-          : undefined;
+        const from = resume.spot ?? prev.spot
+        const aboard = resume.spot ? undefined : prev.onBoard
+        const afterCurse = resume.curse ? resume.curse.name || 'the curse' : undefined
         if (split) {
-          const toStart = fastest(from, aboard, startSpot, resume.at);
-          const ride = curseOver(curses, startAt, askedAt(q))
-            ? null
-            : fastest(startSpot, undefined, spot, startAt);
+          const toStart = fastest(from, aboard, startSpot, resume.at)
+          const ride = curseOver(curses, startAt, askedAt(q)) ? null : fastest(startSpot, undefined, spot, startAt)
           if (toStart) {
             out.set(q.id, {
               ...toStart,
               took: mins(resume.at, startAt),
               onBoard: aboard ? [aboard] : [],
               afterCurse,
-              ...(ride && {
-                ride: { ...ride, took: mins(startAt, askedAt(q)) },
-              }),
-            });
+              ...(ride && { ride: { ...ride, took: mins(startAt, askedAt(q)) } }),
+            })
           }
         } else {
-          const best = fastest(from, aboard, spot, resume.at);
+          const best = fastest(from, aboard, spot, resume.at)
           if (best) {
             out.set(q.id, {
               ...best,
               took: mins(resume.at, askedAt(q)),
               onBoard: [aboard, here.onBoard].filter((n): n is string => !!n),
               afterCurse,
-            });
+            })
           }
         }
       }
     }
-    prev = { q, ...here };
+    prev = { q, ...here }
   }
-  return out;
+  return out
 }
 
 // Each question whose stretch since the previous one is cut by a curse and can't
@@ -284,197 +209,145 @@ function cursedQuestions(
   started: Record<string, number>,
   startAt?: number,
 ): Map<string, ReviewCurse> {
-  const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt;
-  const out = new Map<string, ReviewCurse>();
-  let prev = startAt;
+  const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
+  const out = new Map<string, ReviewCurse>()
+  let prev = startAt
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
     // A thermometer with a started time is ranked up to its start pin.
-    const set = started[q.id];
+    const set = started[q.id]
     const to =
-      prev !== undefined &&
-      thermoStart(q) &&
-      set !== undefined &&
-      set > prev &&
-      set < askedAt(q)
-        ? set
-        : askedAt(q);
-    const c = prev === undefined ? null : curseOver(curses, prev, to);
-    if (
-      c &&
-      prev !== undefined &&
-      !resumeAfterCurse(curses, prev, to, STATIONS)
-    )
-      out.set(q.id, c);
-    prev = leftEarly.has(q.id) || onTrain.has(q.id) ? to : q.createdAt;
+      prev !== undefined && thermoStart(q) && set !== undefined && set > prev && set < askedAt(q) ? set : askedAt(q)
+    const c = prev === undefined ? null : curseOver(curses, prev, to)
+    if (c && prev !== undefined && !resumeAfterCurse(curses, prev, to, STATIONS)) out.set(q.id, c)
+    prev = leftEarly.has(q.id) || onTrain.has(q.id) ? to : q.createdAt
   }
-  return out;
+  return out
 }
 
 interface CurseTrips {
-  listed: ClearTrip | null;
-  hindsight: ClearTrip | null;
+  listed: ClearTrip | null
+  hindsight: ClearTrip | null
 }
 
-function curseTrips(
-  net: NetworkFile,
-  curses: ReviewCurse[],
-  questions: QuestionRecord[],
-  onTrain: Set<string>,
-): Map<string, CurseTrips> {
-  const out = new Map<string, CurseTrips>();
-  const day = timetables(net);
+function curseTrips(net: NetworkFile, curses: ReviewCurse[], questions: QuestionRecord[], onTrain: Set<string>): Map<string, CurseTrips> {
+  const out = new Map<string, CurseTrips>()
+  const day = timetables(net)
   for (const c of curses) {
-    if (!c.clearAt?.length && !c.hindsightAt?.length) continue;
-    const origin = curseOrigin(
-      c,
-      questions,
-      STATIONS,
-      (q) => travelSpot(q, onTrain)?.spot ?? null,
-    );
-    const { tt } = day(c.startAt);
-    if (!origin || !tt) continue;
+    if (!c.clearAt?.length && !c.hindsightAt?.length) continue
+    const origin = curseOrigin(c, questions, STATIONS, (q) => travelSpot(q, onTrain)?.spot ?? null)
+    const { tt } = day(c.startAt)
+    if (!origin || !tt) continue
     out.set(c.id, {
       listed: c.clearAt?.length ? fastestClear(tt, origin, c, STATIONS) : null,
-      hindsight: c.hindsightAt?.length
-        ? fastestClear(tt, origin, c, STATIONS, c.hindsightAt)
-        : null,
-    });
+      hindsight: c.hindsightAt?.length ? fastestClear(tt, origin, c, STATIONS, c.hindsightAt) : null,
+    })
   }
-  return out;
+  return out
 }
 
 // Games are played in the Bay Area, so the review shows Pacific time on any device.
-const TZ = "America/Los_Angeles";
-const clock = (t: number) =>
-  new Date(t).toLocaleTimeString([], {
-    hour: "numeric",
-    minute: "2-digit",
-    timeZone: TZ,
-  });
-const day = (t: number) =>
-  new Date(t).toLocaleDateString([], {
-    weekday: "short",
-    month: "numeric",
-    day: "numeric",
-    timeZone: TZ,
-  });
-const dayKey = (t: number) => pacificTime(t).date;
-const startOf = (r: ReviewRound) =>
-  r.review?.startAt ?? r.game.questions[0]?.createdAt ?? r.savedAt;
+const TZ = 'America/Los_Angeles'
+const clock = (t: number) => new Date(t).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', timeZone: TZ })
+const day = (t: number) => new Date(t).toLocaleDateString([], { weekday: 'short', month: 'numeric', day: 'numeric', timeZone: TZ })
+const dayKey = (t: number) => pacificTime(t).date
+const startOf = (r: ReviewRound) => r.review?.startAt ?? r.game.questions[0]?.createdAt ?? r.savedAt
 
 // "Sat 11/28, round 3, 2:10 pm": rounds are numbered within their day
 function roundLabels(rounds: ReviewRound[]): Map<string, string> {
-  const byDay = new Map<string, ReviewRound[]>();
+  const byDay = new Map<string, ReviewRound[]>()
   for (const r of rounds) {
-    const k = dayKey(startOf(r));
-    byDay.set(k, [...(byDay.get(k) ?? []), r]);
+    const k = dayKey(startOf(r))
+    byDay.set(k, [...(byDay.get(k) ?? []), r])
   }
-  const out = new Map<string, string>();
+  const out = new Map<string, string>()
   for (const list of byDay.values()) {
-    list.sort((a, b) => startOf(a) - startOf(b));
-    list.forEach((r, i) =>
-      out.set(r.id, `${day(startOf(r))}, round ${i + 1}, ${clock(startOf(r))}`),
-    );
+    list.sort((a, b) => startOf(a) - startOf(b))
+    list.forEach((r, i) => out.set(r.id, `${day(startOf(r))}, round ${i + 1}, ${clock(startOf(r))}`))
   }
-  return out;
+  return out
 }
 
 function download(name: string, text: string) {
-  const url = URL.createObjectURL(
-    new Blob([text], { type: "application/json" }),
-  );
-  const a = document.createElement("a");
-  a.href = url;
-  a.download = name;
-  a.click();
-  URL.revokeObjectURL(url);
+  const url = URL.createObjectURL(new Blob([text], { type: 'application/json' }))
+  const a = document.createElement('a')
+  a.href = url
+  a.download = name
+  a.click()
+  URL.revokeObjectURL(url)
 }
 
 // datetime-local <-> unix ms, in Pacific time
-const pad = (n: number) => String(n).padStart(2, "0");
+const pad = (n: number) => String(n).padStart(2, '0')
 const toLocalInput = (t?: number) => {
-  if (t === undefined) return "";
-  const { date, sec } = pacificTime(t);
-  return `${date}T${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}`;
-};
+  if (t === undefined) return ''
+  const { date, sec } = pacificTime(t)
+  return `${date}T${pad(Math.floor(sec / 3600))}:${pad(Math.floor(sec / 60) % 60)}`
+}
 const fromLocalInput = (v: string) => {
-  if (!v) return undefined;
-  const [d, hm = "0:0"] = v.split("T");
-  const [h, m] = hm.split(":").map(Number);
-  const want = Date.parse(`${d}T00:00:00Z`) + (h * 60 + m) * 60_000;
-  let t = want;
+  if (!v) return undefined
+  const [d, hm = '0:0'] = v.split('T')
+  const [h, m] = hm.split(':').map(Number)
+  const want = Date.parse(`${d}T00:00:00Z`) + (h * 60 + m) * 60_000
+  let t = want
   for (let i = 0; i < 2; i++) {
-    const p = pacificTime(t);
-    t += want - (Date.parse(`${p.date}T00:00:00Z`) + p.sec * 1000);
+    const p = pacificTime(t)
+    t += want - (Date.parse(`${p.date}T00:00:00Z`) + p.sec * 1000)
   }
-  return t;
-};
+  return t
+}
 
 export default function ReviewApp() {
-  const [rounds, setRounds] = useState<ReviewRound[]>(() =>
-    mergeRounds(loadSavedRounds(), [], loadLocalSetups()),
-  );
-  const [status, setStatus] = useState<string>("Loading saved rounds…");
-  const [openId, setOpenId] = useState<string | null>(null);
-  const [liveEmpty, setLiveEmpty] = useState(() => isEmptyBoard(loadGame()));
+  const [rounds, setRounds] = useState<ReviewRound[]>(() => mergeRounds(loadSavedRounds(), [], loadLocalSetups()))
+  const [status, setStatus] = useState<string>('Loading saved rounds…')
+  const [openId, setOpenId] = useState<string | null>(null)
+  const [liveEmpty, setLiveEmpty] = useState(() => isEmptyBoard(loadGame()))
 
   const refresh = useCallback(async () => {
-    await flushUploads();
-    const local = loadSavedRounds();
+    await flushUploads()
+    const local = loadSavedRounds()
     try {
-      const remote = await fetchRemoteRounds();
-      setRounds(mergeRounds(local, remote, loadLocalSetups()));
-      const waiting = pendingUploads().length;
-      setStatus(
-        waiting
-          ? `${waiting} round${waiting === 1 ? "" : "s"} waiting to upload.`
-          : "",
-      );
+      const remote = await fetchRemoteRounds()
+      setRounds(mergeRounds(local, remote, loadLocalSetups()))
+      const waiting = pendingUploads().length
+      setStatus(waiting ? `${waiting} round${waiting === 1 ? '' : 's'} waiting to upload.` : '')
     } catch {
-      setRounds(mergeRounds(local, [], loadLocalSetups()));
-      setStatus(
-        "Couldn't reach the review server: showing rounds saved on this phone.",
-      );
+      setRounds(mergeRounds(local, [], loadLocalSetups()))
+      setStatus("Couldn't reach the review server: showing rounds saved on this phone.")
     }
-  }, []);
+  }, [])
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
+    void refresh()
+  }, [refresh])
 
-  const labels = useMemo(() => roundLabels(rounds), [rounds]);
-  const open = rounds.find((r) => r.id === openId) ?? null;
+  const labels = useMemo(() => roundLabels(rounds), [rounds])
+  const open = rounds.find((r) => r.id === openId) ?? null
 
   function saveLastRound() {
-    if (!confirm("Save the board on this phone as a round and clear it?"))
-      return;
-    saveRound(loadGame());
-    saveGame({ ...emptyGame });
-    setLiveEmpty(true);
-    void refresh();
+    if (!confirm('Save the board on this phone as a round and clear it?')) return
+    saveRound(loadGame())
+    saveGame({ ...emptyGame })
+    setLiveEmpty(true)
+    void refresh()
   }
 
   function onImport(file: File) {
     void file.text().then((text) => {
-      const res = importRound(text);
-      if (typeof res === "string") alert(res);
-      else void refresh();
-    });
+      const res = importRound(text)
+      if (typeof res === 'string') alert(res)
+      else void refresh()
+    })
   }
 
   if (open) {
     return (
       <RoundView
         round={open}
-        label={labels.get(open.id) ?? ""}
+        label={labels.get(open.id) ?? ''}
         onBack={() => setOpenId(null)}
-        onSaved={(review) =>
-          setRounds((rs) =>
-            rs.map((r) => (r.id === open.id ? { ...r, review } : r)),
-          )
-        }
+        onSaved={(review) => setRounds((rs) => rs.map((r) => (r.id === open.id ? { ...r, review } : r)))}
       />
-    );
+    )
   }
 
   return (
@@ -483,10 +356,7 @@ export default function ReviewApp() {
         <h1>{MAP_NAME} game review</h1>
         <label className="region-pick">
           map
-          <select
-            value={ACTIVE_REGION_ID}
-            onChange={(e) => setActiveRegion(e.target.value)}
-          >
+          <select value={ACTIVE_REGION_ID} onChange={(e) => setActiveRegion(e.target.value)}>
             {REGIONS.map((r) => (
               <option key={r.id} value={r.id}>
                 {r.name}
@@ -501,11 +371,7 @@ export default function ReviewApp() {
         </button>
         <label className="review-import">
           Import (this phone only)
-          <input
-            type="file"
-            accept="application/json,.json"
-            onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0])}
-          />
+          <input type="file" accept="application/json,.json" onChange={(e) => e.target.files?.[0] && onImport(e.target.files[0])} />
         </label>
         <button onClick={() => void refresh()}>Refresh</button>
       </div>
@@ -517,22 +383,16 @@ export default function ReviewApp() {
             <button className="review-open" onClick={() => setOpenId(r.id)}>
               <strong>{labels.get(r.id)}</strong>
               <span className="hint">
-                {r.game.questions.length} question
-                {r.game.questions.length === 1 ? "" : "s"}
-                {r.remote ? "" : " · on this phone only"}
+                {r.game.questions.length} question{r.game.questions.length === 1 ? '' : 's'}
+                {r.remote ? '' : ' · on this phone only'}
               </span>
             </button>
             <div className="qactions">
-              <button
-                onClick={() => download(`round-${r.id}.json`, exportRound(r))}
-              >
-                Export
-              </button>
+              <button onClick={() => download(`round-${r.id}.json`, exportRound(r))}>Export</button>
               <button
                 onClick={() => {
-                  if (!confirm(`Delete ${labels.get(r.id)} for everyone?`))
-                    return;
-                  void deleteRound(r).then(() => refresh());
+                  if (!confirm(`Delete ${labels.get(r.id)} for everyone?`)) return
+                  void deleteRound(r).then(() => refresh())
                 }}
               >
                 Delete
@@ -542,10 +402,10 @@ export default function ReviewApp() {
         ))}
       </ul>
     </div>
-  );
+  )
 }
 
-type Tab = "timeline" | "setup" | "cleanup";
+type Tab = 'timeline' | 'setup' | 'cleanup'
 
 function RoundView({
   round,
@@ -553,127 +413,56 @@ function RoundView({
   onBack,
   onSaved,
 }: {
-  round: ReviewRound;
-  label: string;
-  onBack: () => void;
-  onSaved: (r: ReviewSetup) => void;
+  round: ReviewRound
+  label: string
+  onBack: () => void
+  onSaved: (r: ReviewSetup) => void
 }) {
-  const [tab, setTab] = useState<Tab>("timeline");
+  const [tab, setTab] = useState<Tab>('timeline')
   const [setup, setSetup] = useState<ReviewSetup>(
     () =>
       round.review ?? {
-        excluded: round.game.questions
-          .filter((q) => !q.active || q.vetoed)
-          .map((q) => q.id),
+        excluded: round.game.questions.filter((q) => !q.active || q.vetoed).map((q) => q.id),
       },
-  );
+  )
   // The round as the review sees it, oldest question first: log times corrected
   // in cleanup replace the saved ones (the saved game is never changed).
   const game = useMemo(() => {
-    const fixed = setup.loggedAt ?? {};
+    const fixed = setup.loggedAt ?? {}
     const questions = round.game.questions
-      .map((q) =>
-        fixed[q.id] === undefined ? q : { ...q, createdAt: fixed[q.id] },
-      )
-      .sort((a, b) => a.createdAt - b.createdAt);
-    return { ...round.game, questions };
-  }, [round.game, setup.loggedAt]);
-  const [saveMsg, setSaveMsg] = useState("");
-  const excluded = useMemo(
-    () => new Set(setup.excluded ?? []),
-    [setup.excluded],
-  );
-  const base = useMemo(
-    () =>
-      STATIONS.filter(
-        (s) => s.headwayMin[game.dayType] <= ELIGIBLE_HEADWAY_MIN,
-      ),
-    [game.dayType],
-  );
-  const events = useMemo(
-    () => buildTimeline(base, game, excluded, setup.hiderStation),
-    [base, game, excluded, setup.hiderStation],
-  );
-  const questions = useMemo(
-    () => countedQuestions(game, excluded),
-    [game, excluded],
-  );
-  const net = useNetwork();
-  const curses = useMemo(() => setup.curses ?? [], [setup.curses]);
-  const onTrain = useMemo(() => new Set(setup.onTrain ?? []), [setup.onTrain]);
-  const randomized = useMemo(
-    () => new Set(setup.randomized ?? []),
-    [setup.randomized],
-  );
-  const leftEarly = useMemo(
-    () => new Set(setup.leftEarly ?? []),
-    [setup.leftEarly],
-  );
-  const askAt = useMemo(
-    () => askTimes(game.questions, game.gameSize, setup.askedAt),
-    [game.questions, game.gameSize, setup.askedAt],
-  );
+      .map((q) => (fixed[q.id] === undefined ? q : { ...q, createdAt: fixed[q.id] }))
+      .sort((a, b) => a.createdAt - b.createdAt)
+    return { ...round.game, questions }
+  }, [round.game, setup.loggedAt])
+  const [saveMsg, setSaveMsg] = useState('')
+  const excluded = useMemo(() => new Set(setup.excluded ?? []), [setup.excluded])
+  const base = useMemo(() => STATIONS.filter((s) => s.headwayMin[game.dayType] <= ELIGIBLE_HEADWAY_MIN), [game.dayType])
+  const events = useMemo(() => buildTimeline(base, game, excluded, setup.hiderStation), [base, game, excluded, setup.hiderStation])
+  const questions = useMemo(() => countedQuestions(game, excluded), [game, excluded])
+  const net = useNetwork()
+  const curses = useMemo(() => setup.curses ?? [], [setup.curses])
+  const onTrain = useMemo(() => new Set(setup.onTrain ?? []), [setup.onTrain])
+  const randomized = useMemo(() => new Set(setup.randomized ?? []), [setup.randomized])
+  const leftEarly = useMemo(() => new Set(setup.leftEarly ?? []), [setup.leftEarly])
+  const askAt = useMemo(() => askTimes(game.questions, game.gameSize, setup.askedAt), [game.questions, game.gameSize, setup.askedAt])
   const travel = useMemo(
-    () =>
-      net && net !== "none"
-        ? travelBetweenQuestions(
-            net,
-            questions,
-            curses,
-            onTrain,
-            askAt,
-            setup.endgameStartAt,
-            randomized,
-            leftEarly,
-            setup.startedAt,
-          )
-        : new Map<string, Travel>(),
-    [
-      net,
-      questions,
-      curses,
-      onTrain,
-      askAt,
-      setup.endgameStartAt,
-      randomized,
-      leftEarly,
-      setup.startedAt,
-    ],
-  );
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt],
+  )
   const cursed = useMemo(
-    () =>
-      cursedQuestions(
-        questions,
-        curses,
-        askAt,
-        leftEarly,
-        onTrain,
-        setup.startedAt ?? {},
-        setup.startAt,
-      ),
-    [
-      questions,
-      curses,
-      askAt,
-      leftEarly,
-      onTrain,
-      setup.startedAt,
-      setup.startAt,
-    ],
-  );
+    () => cursedQuestions(questions, curses, askAt, leftEarly, onTrain, setup.startedAt ?? {}, setup.startAt),
+    [questions, curses, askAt, leftEarly, onTrain, setup.startedAt, setup.startAt],
+  )
   const trips = useMemo(
-    () =>
-      net && net !== "none"
-        ? curseTrips(net, curses, questions, onTrain)
-        : new Map<string, CurseTrips>(),
+    () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain) : new Map<string, CurseTrips>()),
     [net, curses, questions],
-  );
+  )
   const standIn = useMemo(() => {
-    if (!net || net === "none" || !questions.length) return null;
-    const { date } = pacificTime(questions[0].createdAt);
-    const d = serviceDate(net, date);
-    return d && d !== date ? d : null;
-  }, [net, questions]);
+    if (!net || net === 'none' || !questions.length) return null
+    const { date } = pacificTime(questions[0].createdAt)
+    const d = serviceDate(net, date)
+    return d && d !== date ? d : null
+  }, [net, questions])
   const rows = useMemo(
     () =>
       [
@@ -683,92 +472,61 @@ function RoundView({
         .sort((a, b) => a.at - b.at)
         .reduce<Row[]>((out, r) => {
           // consecutive hand cross-outs (or put-backs) collapse into one row
-          const prev = out[out.length - 1];
-          if ("ev" in r && r.ev.kind !== "question") {
-            if (prev && "group" in prev && prev.group[0].ev.kind === r.ev.kind)
-              prev.group.push(r);
-            else if (prev && "ev" in prev && prev.ev.kind === r.ev.kind)
-              out[out.length - 1] = { at: prev.at, group: [prev, r] };
-            else out.push(r);
-          } else out.push(r);
-          return out;
+          const prev = out[out.length - 1]
+          if ('ev' in r && r.ev.kind !== 'question') {
+            if (prev && 'group' in prev && prev.group[0].ev.kind === r.ev.kind) prev.group.push(r)
+            else if (prev && 'ev' in prev && prev.ev.kind === r.ev.kind) out[out.length - 1] = { at: prev.at, group: [prev, r] }
+            else out.push(r)
+          } else out.push(r)
+          return out
         }, []),
     [events, curses],
-  );
+  )
 
-  const first = events[0]?.at ?? round.savedAt;
-  const last = events[events.length - 1]?.at ?? round.savedAt;
-  const [t, setT] = useState(last);
+  const first = events[0]?.at ?? round.savedAt
+  const last = events[events.length - 1]?.at ?? round.savedAt
+  const [t, setT] = useState(last)
   const asked = useMemo(
-    () =>
-      events.filter(
-        (e): e is Extract<TimelineEvent, { kind: "question" }> =>
-          e.kind === "question",
-      ),
+    () => events.filter((e): e is Extract<TimelineEvent, { kind: 'question' }> => e.kind === 'question'),
     [events],
-  );
-  const step = asked.reduce((k, e, i) => (e.at <= t ? i : k), -1);
-  const cur = step >= 0 ? asked[step] : null;
-  const go = (i: number) =>
-    setT(i < 0 ? first - 1 : asked[Math.min(i, asked.length - 1)].at);
-  const remaining = useMemo(
-    () => remainingAt(base, game, questions, t),
-    [base, game, questions, t],
-  );
+  )
+  const step = asked.reduce((k, e, i) => (e.at <= t ? i : k), -1)
+  const cur = step >= 0 ? asked[step] : null
+  const go = (i: number) => setT(i < 0 ? first - 1 : asked[Math.min(i, asked.length - 1)].at)
+  const remaining = useMemo(() => remainingAt(base, game, questions, t), [base, game, questions, t])
   const eliminated = useMemo(() => {
-    const keep = new Set(remaining.map((s) => s.id));
-    return base.filter((s) => !keep.has(s.id));
-  }, [base, remaining]);
-  const records = useMemo(
-    () => questions.filter((q) => q.createdAt <= t).map(asActive),
-    [questions, t],
-  );
+    const keep = new Set(remaining.map((s) => s.id))
+    return base.filter((s) => !keep.has(s.id))
+  }, [base, remaining])
+  const records = useMemo(() => questions.filter((q) => q.createdAt <= t).map(asActive), [questions, t])
   const manualAt = useMemo(
     () =>
       new Set(
-        game.eliminationLog
-          .filter(
-            (m) => m.outAt <= t && (m.backAt === undefined || m.backAt > t),
-          )
-          .map((m) => m.stationId),
+        game.eliminationLog.filter((m) => m.outAt <= t && (m.backAt === undefined || m.backAt > t)).map((m) => m.stationId),
       ),
     [game.eliminationLog, t],
-  );
+  )
   const pickedPoints = useMemo(() => {
-    const pts: { label: string; point: LatLng; color: string }[] = [];
+    const pts: { label: string; point: LatLng; color: string }[] = []
     if (setup.hiderStation) {
-      const h = STATIONS.find((s) => s.id === setup.hiderStation);
-      if (h)
-        pts.push({
-          label: `Hider: ${h.name}`,
-          point: { lat: h.lat, lon: h.lon },
-          color: "#d97706",
-        });
+      const h = STATIONS.find((s) => s.id === setup.hiderStation)
+      if (h) pts.push({ label: `Hider: ${h.name}`, point: { lat: h.lat, lon: h.lon }, color: '#d97706' })
     }
-    return pts;
-  }, [setup.hiderStation]);
+    return pts
+  }, [setup.hiderStation])
 
   function edit(patch: Partial<ReviewSetup>) {
-    setSetup((s) => ({ ...s, ...patch }));
-    setSaveMsg("");
+    setSetup((s) => ({ ...s, ...patch }))
+    setSaveMsg('')
   }
   async function save() {
-    setSaveMsg("Saving…");
-    const ok = await saveSetup(round, setup);
-    onSaved(setup);
-    setSaveMsg(
-      ok
-        ? "Saved for everyone."
-        : round.remote
-          ? "Saved on this phone; couldn't reach the server."
-          : "Saved on this phone.",
-    );
+    setSaveMsg('Saving…')
+    const ok = await saveSetup(round, setup)
+    onSaved(setup)
+    setSaveMsg(ok ? 'Saved for everyone.' : round.remote ? "Saved on this phone; couldn't reach the server." : 'Saved on this phone.')
   }
-  const cutoffDefault = REVIEW_CUTOFF_MIN[game.gameSize];
-  const stationOptions = useMemo(
-    () => [...base].sort((a, b) => a.name.localeCompare(b.name)),
-    [base],
-  );
+  const cutoffDefault = REVIEW_CUTOFF_MIN[game.gameSize]
+  const stationOptions = useMemo(() => [...base].sort((a, b) => a.name.localeCompare(b.name)), [base])
 
   return (
     <div className="app">
@@ -782,159 +540,106 @@ function RoundView({
         </div>
       </header>
       <div className="body">
-        {tab === "timeline" && (
-          <div className="mapwrap">
-            <MapView
-              viewResetKey={0}
-              remaining={remaining}
-              eliminated={eliminated}
-              showEliminated
-              satellite={false}
-              starred={new Set()}
-              manualEliminated={manualAt}
-              units={game.units}
-              onPickLocation={noop}
-              onToggleStar={noop}
-              onToggleEliminate={noop}
-              records={records}
-              preview={null}
-              onClearPreview={noop}
-              pickedPoints={pickedPoints}
-              annotations={[]}
-              onAddAnnotation={noop}
-              onDeleteAnnotation={noop}
-              onUpdateAnnotation={noop}
-              onMovePoint={noop}
-              onClearAnnotations={noop}
-              endgameStation={null}
-              hidingRadiusMi={hidingRadiusMi(game.gameSize, game.zoneCurses)}
-              stripes
-              focusTarget={null}
-              poiFocus={null}
-              onStartEndgame={noop}
-              onExitEndgame={noop}
-              pois={[]}
-              stationView="normal"
-              dayType={game.dayType}
-              readOnly
-            />
-          </div>
+        {tab === 'timeline' && (
+        <div className="mapwrap">
+          <MapView
+            viewResetKey={0}
+            remaining={remaining}
+            eliminated={eliminated}
+            showEliminated
+            satellite={false}
+            starred={new Set()}
+            manualEliminated={manualAt}
+            units={game.units}
+            onPickLocation={noop}
+            onToggleStar={noop}
+            onToggleEliminate={noop}
+            records={records}
+            preview={null}
+            onClearPreview={noop}
+            pickedPoints={pickedPoints}
+            annotations={[]}
+            onAddAnnotation={noop}
+            onDeleteAnnotation={noop}
+            onUpdateAnnotation={noop}
+            onMovePoint={noop}
+            onClearAnnotations={noop}
+            endgameStation={null}
+            hidingRadiusMi={hidingRadiusMi(game.gameSize, game.zoneCurses)}
+            stripes
+            focusTarget={null}
+            poiFocus={null}
+            onStartEndgame={noop}
+            onExitEndgame={noop}
+            pois={[]}
+            stationView="normal"
+            dayType={game.dayType}
+            readOnly
+          />
+        </div>
         )}
-        <aside
-          className={`sidebar review-side${tab === "timeline" ? "" : " review-full"}`}
-        >
-          {tab === "timeline" && (
-            <div className="review-step">
-              <button onClick={() => go(step - 1)} disabled={step < 0}>
-                ‹ Prev
-              </button>
-              <div className="review-now">
-                {cur ? (
-                  <>
-                    <span className="hint">
-                      Q{step + 1} of {asked.length} · {clock(cur.at)} ·{" "}
-                      {cur.before === cur.left
-                        ? `${cur.left} left`
-                        : `${cur.before} → ${cur.left} left`}
-                    </span>
-                    <div>{describeRecord(cur.record, game.units)}</div>
-                  </>
-                ) : (
+        <aside className={`sidebar review-side${tab === 'timeline' ? '' : ' review-full'}`}>
+          {tab === 'timeline' && (
+          <div className="review-step">
+            <button onClick={() => go(step - 1)} disabled={step < 0}>
+              ‹ Prev
+            </button>
+            <div className="review-now">
+              {cur ? (
+                <>
                   <span className="hint">
-                    {asked.length
-                      ? "Start, before the first question"
-                      : "No questions logged"}
+                    Q{step + 1} of {asked.length} · {clock(cur.at)} · {cur.before === cur.left ? `${cur.left} left` : `${cur.before} → ${cur.left} left`}
                   </span>
-                )}
-              </div>
-              <button
-                onClick={() => go(step + 1)}
-                disabled={step >= asked.length - 1}
-              >
-                Next ›
-              </button>
+                  <div>{describeRecord(cur.record, game.units)}</div>
+                </>
+              ) : (
+                <span className="hint">{asked.length ? 'Start, before the first question' : 'No questions logged'}</span>
+              )}
             </div>
+            <button onClick={() => go(step + 1)} disabled={step >= asked.length - 1}>
+              Next ›
+            </button>
+          </div>
           )}
           <nav className="tabs">
-            {(["timeline", "setup", "cleanup"] as Tab[]).map((k) => (
-              <button
-                key={k}
-                className={tab === k ? "on" : ""}
-                onClick={() => setTab(k)}
-              >
-                {k === "timeline"
-                  ? "Timeline"
-                  : k === "setup"
-                    ? "Setup"
-                    : "Cleanup"}
+            {(['timeline', 'setup', 'cleanup'] as Tab[]).map((k) => (
+              <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                {k === 'timeline' ? 'Timeline' : k === 'setup' ? 'Setup' : 'Cleanup'}
               </button>
             ))}
           </nav>
-          {tab === "timeline" && (
+          {tab === 'timeline' && (
             <div className="panel">
               <p className="hint">
-                Move ranks (#X of N, minutes slower than best) aren't in yet.
-                Each question shows the fastest transit time from the previous
-                question's spot, timed from when its answer came in (or when it
-                was asked, if you left before the answer or asked from a train)
-                to when the next question was asked. Tap a row to replay the map
-                to that moment.
+                Move ranks (#X of N, minutes slower than best) aren't in yet. Each question shows the fastest transit time
+                from the previous question's spot, timed from when its answer came in (or when it was asked, if you left before the answer or asked from a train) to when the next question was asked. Tap a row to replay the map to that moment.
               </p>
               {standIn && (
                 <p className="hint">
-                  This game day isn't in the saved timetable, so times use the
-                  published schedule for {standIn} (same weekday).
+                  This game day isn't in the saved timetable, so times use the published schedule for {standIn} (same
+                  weekday).
                 </p>
               )}
-              {events.length === 0 && (
-                <p className="hint">Nothing was logged in this round.</p>
-              )}
+              {events.length === 0 && <p className="hint">Nothing was logged in this round.</p>}
               <ul className="qlist review-timeline">
                 {rows.map((r) =>
-                  "group" in r ? (
+                  'group' in r ? (
                     <GroupRow
                       key={`g-${r.group[0].i}`}
                       group={r.group}
-                      on={
-                        r.group[0].ev.at <= t &&
-                        (events[r.group[r.group.length - 1].i + 1]?.at ??
-                          Infinity) > t
-                      }
+                      on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.group[r.group.length - 1].ev.at)}
                     />
-                  ) : "curse" in r ? (
-                    <CurseRow
-                      key={`c-${r.curse.id}`}
-                      curse={r.curse}
-                      trips={trips.get(r.curse.id)}
-                      on={r.curse.startAt <= t && r.curse.endAt > t}
-                      onPick={() =>
-                        setT(Math.min(Math.max(r.curse.startAt, first), last))
-                      }
-                    />
+                  ) : 'curse' in r ? (
+                    <CurseRow key={`c-${r.curse.id}`} curse={r.curse} trips={trips.get(r.curse.id)} on={r.curse.startAt <= t && r.curse.endAt > t} onPick={() => setT(Math.min(Math.max(r.curse.startAt, first), last))} />
                   ) : (
                     <TimelineRow
                       key={r.i}
                       ev={r.ev}
-                      travel={
-                        r.ev.kind === "question"
-                          ? travel.get(r.ev.record.id)
-                          : undefined
-                      }
-                      curse={
-                        r.ev.kind === "question"
-                          ? cursed.get(r.ev.record.id)
-                          : undefined
-                      }
-                      endgame={
-                        r.ev.kind === "question" &&
-                        setup.endgameStartAt !== undefined &&
-                        r.ev.record.createdAt >= setup.endgameStartAt
-                      }
-                      randomized={
-                        r.ev.kind === "question" &&
-                        randomized.has(r.ev.record.id)
-                      }
+                      travel={r.ev.kind === 'question' ? travel.get(r.ev.record.id) : undefined}
+                      curse={r.ev.kind === 'question' ? cursed.get(r.ev.record.id) : undefined}
+                      endgame={r.ev.kind === 'question' && setup.endgameStartAt !== undefined && r.ev.record.createdAt >= setup.endgameStartAt}
+                      randomized={r.ev.kind === 'question' && randomized.has(r.ev.record.id)}
                       units={game.units}
                       on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.ev.at)}
@@ -944,143 +649,62 @@ function RoundView({
               </ul>
             </div>
           )}
-          {tab === "setup" && (
+          {tab === 'setup' && (
             <div className="panel qform">
               <div className="row">
                 <label>Game date</label>
-                <input
-                  type="date"
-                  value={setup.gameDate ?? pacificTime(round.savedAt).date}
-                  onChange={(e) => edit({ gameDate: e.target.value })}
-                />
+                <input type="date" value={setup.gameDate ?? pacificTime(round.savedAt).date} onChange={(e) => edit({ gameDate: e.target.value })} />
               </div>
               <div className="row">
                 <label>Seekers released</label>
-                <input
-                  type="datetime-local"
-                  value={toLocalInput(setup.startAt)}
-                  onChange={(e) =>
-                    edit({ startAt: fromLocalInput(e.target.value) })
-                  }
-                />
+                <input type="datetime-local" value={toLocalInput(setup.startAt)} onChange={(e) => edit({ startAt: fromLocalInput(e.target.value) })} />
               </div>
               <div className="row">
                 <label>Start station</label>
-                <StationSelect
-                  value={setup.startStation}
-                  options={stationOptions}
-                  onChange={(v) => edit({ startStation: v })}
-                />
+                <StationSelect value={setup.startStation} options={stationOptions} onChange={(v) => edit({ startStation: v })} />
               </div>
               <div className="row">
                 <label>Hider's station</label>
-                <StationSelect
-                  value={setup.hiderStation}
-                  options={stationOptions}
-                  onChange={(v) => edit({ hiderStation: v })}
-                />
+                <StationSelect value={setup.hiderStation} options={stationOptions} onChange={(v) => edit({ hiderStation: v })} />
               </div>
-              <p className="hint">
-                Only used to show which answers kept the hider's station; never
-                in scoring.
-              </p>
+              <p className="hint">Only used to show which answers kept the hider's station; never in scoring.</p>
               <div className="row">
                 <label>Hider cutoff (min)</label>
                 <input
                   type="number"
                   min={1}
                   value={setup.cutoffMin ?? cutoffDefault}
-                  onChange={(e) =>
-                    edit({
-                      cutoffMin: e.target.value
-                        ? Number(e.target.value)
-                        : undefined,
-                    })
-                  }
+                  onChange={(e) => edit({ cutoffMin: e.target.value ? Number(e.target.value) : undefined })}
                 />
               </div>
               <div className="row">
                 <label>Endgame started</label>
-                <input
-                  type="datetime-local"
-                  value={toLocalInput(setup.endgameStartAt)}
-                  onChange={(e) =>
-                    edit({ endgameStartAt: fromLocalInput(e.target.value) })
-                  }
-                />
+                <input type="datetime-local" value={toLocalInput(setup.endgameStartAt)} onChange={(e) => edit({ endgameStartAt: fromLocalInput(e.target.value) })} />
               </div>
-              <p className="hint">
-                Questions from this time on are endgame: their eliminations
-                still count, but they aren't ranked.
-              </p>
+              <p className="hint">Questions from this time on are endgame: their eliminations still count, but they aren't ranked.</p>
               <div className="row">
                 <label>Hider found</label>
-                <input
-                  type="datetime-local"
-                  value={toLocalInput(setup.foundAt)}
-                  onChange={(e) =>
-                    edit({ foundAt: fromLocalInput(e.target.value) })
-                  }
-                />
+                <input type="datetime-local" value={toLocalInput(setup.foundAt)} onChange={(e) => edit({ foundAt: fromLocalInput(e.target.value) })} />
               </div>
-              <CurseEditor
-                curses={curses}
-                options={stationOptions}
-                defaultAt={first}
-                onChange={(next) => edit({ curses: next })}
-              />
-              <button
-                className={`primary${saveMsg ? " review-saved" : ""}`}
-                disabled={!!saveMsg}
-                onClick={() => void save()}
-              >
-                {saveMsg === "Saving…"
-                  ? "Saving…"
-                  : saveMsg
-                    ? "Saved ✓"
-                    : "Save setup"}
+              <CurseEditor curses={curses} options={stationOptions} defaultAt={first} onChange={(next) => edit({ curses: next })} />
+              <button className={`primary${saveMsg ? ' review-saved' : ''}`} disabled={!!saveMsg} onClick={() => void save()}>
+                {saveMsg === 'Saving…' ? 'Saving…' : saveMsg ? 'Saved ✓' : 'Save setup'}
               </button>
-              {saveMsg && saveMsg !== "Saving…" && (
-                <p className="hint">{saveMsg}</p>
-              )}
+              {saveMsg && saveMsg !== 'Saving…' && <p className="hint">{saveMsg}</p>}
             </div>
           )}
-          {tab === "cleanup" && (
+          {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">
-                Untick records the review should skip. Tick "asked on a train"
-                when the seekers asked while riding, so travel counts from the
-                nearest station. Tick "left before the answer" when you moved on
-                right after asking: the next trip then starts at the ask time
-                (always so for "asked on a train"). Tick "randomized by hider"
-                when the hider swapped the question: its eliminations count, but
-                it isn't ranked. "Asked" is when the question went out; unless
-                you set it, it's assumed one answer window before it was logged
-                (5 min; photos 10, or 20 in a large game). For a thermometer,
-                set "Started" to when you left its start pin: the trip there and
-                the thermometer ride are then ranked separately. Fix "logged" if
-                you logged a question late; its eliminations then apply from the
-                new time. Clearing a time puts back the default. This only
-                changes the review, never the saved game.
-              </p>
+              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "left before the answer" when you moved on right after asking: the next trip then starts at the ask time (always so for "asked on a train"). Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). For a thermometer, set "Started" to when you left its start pin: the trip there and the thermometer ride are then ranked separately. Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
               <ul className="qlist">
                 {game.questions.map((q, i) => {
-                  const flags: string[] = [];
-                  if (
-                    setup.startAt !== undefined &&
-                    q.createdAt < setup.startAt
-                  )
-                    flags.push("before release");
-                  const prev = game.questions[i - 1];
-                  if (
-                    prev &&
-                    prev.kind === q.kind &&
-                    q.createdAt - prev.createdAt < 120_000 &&
-                    JSON.stringify(prev.params) === JSON.stringify(q.params)
-                  )
-                    flags.push("possible duplicate");
-                  if (q.vetoed) flags.push("vetoed");
-                  else if (!q.active) flags.push("disabled in game");
+                  const flags: string[] = []
+                  if (setup.startAt !== undefined && q.createdAt < setup.startAt) flags.push('before release')
+                  const prev = game.questions[i - 1]
+                  if (prev && prev.kind === q.kind && q.createdAt - prev.createdAt < 120_000 && JSON.stringify(prev.params) === JSON.stringify(q.params))
+                    flags.push('possible duplicate')
+                  if (q.vetoed) flags.push('vetoed')
+                  else if (!q.active) flags.push('disabled in game')
                   return (
                     <li key={q.id}>
                       <label className="chk">
@@ -1089,10 +713,10 @@ function RoundView({
                           checked={!excluded.has(q.id)}
                           disabled={q.vetoed}
                           onChange={(e) => {
-                            const next = new Set(excluded);
-                            if (e.target.checked) next.delete(q.id);
-                            else next.add(q.id);
-                            edit({ excluded: [...next] });
+                            const next = new Set(excluded)
+                            if (e.target.checked) next.delete(q.id)
+                            else next.add(q.id)
+                            edit({ excluded: [...next] })
                           }}
                         />
                         {clock(q.createdAt)} · {describeRecord(q, game.units)}
@@ -1102,10 +726,10 @@ function RoundView({
                           type="checkbox"
                           checked={randomized.has(q.id)}
                           onChange={(e) => {
-                            const next = new Set(randomized);
-                            if (e.target.checked) next.add(q.id);
-                            else next.delete(q.id);
-                            edit({ randomized: [...next] });
+                            const next = new Set(randomized)
+                            if (e.target.checked) next.add(q.id)
+                            else next.delete(q.id)
+                            edit({ randomized: [...next] })
                           }}
                         />
                         randomized by hider
@@ -1116,10 +740,10 @@ function RoundView({
                             type="checkbox"
                             checked={onTrain.has(q.id)}
                             onChange={(e) => {
-                              const next = new Set(onTrain);
-                              if (e.target.checked) next.add(q.id);
-                              else next.delete(q.id);
-                              edit({ onTrain: [...next] });
+                              const next = new Set(onTrain)
+                              if (e.target.checked) next.add(q.id)
+                              else next.delete(q.id)
+                              edit({ onTrain: [...next] })
                             }}
                           />
                           asked on a train
@@ -1131,85 +755,63 @@ function RoundView({
                           checked={leftEarly.has(q.id) || onTrain.has(q.id)}
                           disabled={onTrain.has(q.id)}
                           onChange={(e) => {
-                            const next = new Set(leftEarly);
-                            if (e.target.checked) next.add(q.id);
-                            else next.delete(q.id);
-                            edit({ leftEarly: [...next] });
+                            const next = new Set(leftEarly)
+                            if (e.target.checked) next.add(q.id)
+                            else next.delete(q.id)
+                            edit({ leftEarly: [...next] })
                           }}
                         />
                         left before the answer
                       </label>
                       <div className="qform review-times">
+                      <div className="row">
+                        <label>Logged</label>
+                        <input
+                          type="time"
+                          value={toLocalInput(q.createdAt).slice(11)}
+                          onChange={(e) => {
+                            const next = { ...setup.loggedAt }
+                            const orig = round.game.questions.find((o) => o.id === q.id)?.createdAt ?? q.createdAt
+                            const at = e.target.value ? fromLocalInput(`${pacificTime(orig).date}T${e.target.value}`) : undefined
+                            if (at === undefined || at === orig) delete next[q.id]
+                            else next[q.id] = at
+                            edit({ loggedAt: next })
+                          }}
+                        />
+                        {setup.loggedAt?.[q.id] !== undefined && <span className="hint">edited</span>}
+                      </div>
+                      <div className="row">
+                        <label>Asked</label>
+                        <input
+                          type="time"
+                          value={toLocalInput(askAt.get(q.id)).slice(11)}
+                          onChange={(e) => {
+                            const next = { ...setup.askedAt }
+                            const at = e.target.value ? fromLocalInput(`${pacificTime(q.createdAt).date}T${e.target.value}`) : undefined
+                            if (at === undefined) delete next[q.id]
+                            else next[q.id] = at
+                            edit({ askedAt: next })
+                          }}
+                        />
+                        {setup.askedAt?.[q.id] === undefined && q.askedAt === undefined && <span className="hint">assumed</span>}
+                      </div>
+                      {thermoStart(q) && (
                         <div className="row">
-                          <label>Logged</label>
+                          <label>Started</label>
                           <input
                             type="time"
-                            value={toLocalInput(q.createdAt).slice(11)}
+                            value={toLocalInput(setup.startedAt?.[q.id]).slice(11)}
                             onChange={(e) => {
-                              const next = { ...setup.loggedAt };
-                              const orig =
-                                round.game.questions.find((o) => o.id === q.id)
-                                  ?.createdAt ?? q.createdAt;
-                              const at = e.target.value
-                                ? fromLocalInput(
-                                    `${pacificTime(orig).date}T${e.target.value}`,
-                                  )
-                                : undefined;
-                              if (at === undefined || at === orig)
-                                delete next[q.id];
-                              else next[q.id] = at;
-                              edit({ loggedAt: next });
+                              const next = { ...setup.startedAt }
+                              const at = e.target.value ? fromLocalInput(`${pacificTime(q.createdAt).date}T${e.target.value}`) : undefined
+                              if (at === undefined) delete next[q.id]
+                              else next[q.id] = at
+                              edit({ startedAt: next })
                             }}
                           />
-                          {setup.loggedAt?.[q.id] !== undefined && (
-                            <span className="hint">edited</span>
-                          )}
+                          <span className="hint">at start pin</span>
                         </div>
-                        <div className="row">
-                          <label>Asked</label>
-                          <input
-                            type="time"
-                            value={toLocalInput(askAt.get(q.id)).slice(11)}
-                            onChange={(e) => {
-                              const next = { ...setup.askedAt };
-                              const at = e.target.value
-                                ? fromLocalInput(
-                                    `${pacificTime(q.createdAt).date}T${e.target.value}`,
-                                  )
-                                : undefined;
-                              if (at === undefined) delete next[q.id];
-                              else next[q.id] = at;
-                              edit({ askedAt: next });
-                            }}
-                          />
-                          {setup.askedAt?.[q.id] === undefined &&
-                            q.askedAt === undefined && (
-                              <span className="hint">assumed</span>
-                            )}
-                        </div>
-                        {thermoStart(q) && (
-                          <div className="row">
-                            <label>Started</label>
-                            <input
-                              type="time"
-                              value={toLocalInput(
-                                setup.startedAt?.[q.id],
-                              ).slice(11)}
-                              onChange={(e) => {
-                                const next = { ...setup.startedAt };
-                                const at = e.target.value
-                                  ? fromLocalInput(
-                                      `${pacificTime(q.createdAt).date}T${e.target.value}`,
-                                    )
-                                  : undefined;
-                                if (at === undefined) delete next[q.id];
-                                else next[q.id] = at;
-                                edit({ startedAt: next });
-                              }}
-                            />
-                            <span className="hint">at start pin</span>
-                          </div>
-                        )}
+                      )}
                       </div>
                       {flags.map((f) => (
                         <span key={f} className="tag">
@@ -1217,73 +819,46 @@ function RoundView({
                         </span>
                       ))}
                     </li>
-                  );
+                  )
                 })}
               </ul>
-              <button
-                className={`primary${saveMsg ? " review-saved" : ""}`}
-                disabled={!!saveMsg}
-                onClick={() => void save()}
-              >
-                {saveMsg === "Saving…"
-                  ? "Saving…"
-                  : saveMsg
-                    ? "Saved ✓"
-                    : "Save cleanup"}
+              <button className={`primary${saveMsg ? ' review-saved' : ''}`} disabled={!!saveMsg} onClick={() => void save()}>
+                {saveMsg === 'Saving…' ? 'Saving…' : saveMsg ? 'Saved ✓' : 'Save cleanup'}
               </button>
-              {saveMsg && saveMsg !== "Saving…" && (
-                <p className="hint">{saveMsg}</p>
-              )}
+              {saveMsg && saveMsg !== 'Saving…' && <p className="hint">{saveMsg}</p>}
             </div>
           )}
         </aside>
       </div>
     </div>
-  );
+  )
 }
 
 // Search box over a scrollable station list: type to narrow it, or scroll and tap.
-function StationSelect({
-  value,
-  options,
-  onChange,
-}: {
-  value?: string;
-  options: Station[];
-  onChange: (v?: string) => void;
-}) {
-  const [q, setQ] = useState("");
-  const [open, setOpen] = useState(false);
-  const picked = value ? options.find((s) => s.id === value) : undefined;
+function StationSelect({ value, options, onChange }: { value?: string; options: Station[]; onChange: (v?: string) => void }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const picked = value ? options.find((s) => s.id === value) : undefined
   const shown = useMemo(() => {
-    const words = q.toLowerCase().split(/\s+/).filter(Boolean);
-    if (!words.length) return options;
-    const hay = (s: Station) =>
-      [s.name, ...s.aka, ...s.lines].join(" ").toLowerCase();
-    const first = q.toLowerCase().trim();
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length) return options
+    const hay = (s: Station) => [s.name, ...s.aka, ...s.lines].join(' ').toLowerCase()
+    const first = q.toLowerCase().trim()
     return options
       .filter((s) => words.every((w) => hay(s).includes(w)))
-      .sort(
-        (a, b) =>
-          Number(!a.name.toLowerCase().startsWith(first)) -
-          Number(!b.name.toLowerCase().startsWith(first)),
-      );
-  }, [q, options]);
+      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(first)) - Number(!b.name.toLowerCase().startsWith(first)))
+  }, [q, options])
   if (value && !open)
     return (
       <span className="station-chip">
         <button className="station-chip-name" onClick={() => setOpen(true)}>
           {picked?.name ?? value}
         </button>
-        <button
-          className="station-chip-x"
-          aria-label="Clear"
-          onClick={() => onChange(undefined)}
-        >
+        <button className="station-chip-x" aria-label="Clear" onClick={() => onChange(undefined)}>
           ✕
         </button>
       </span>
-    );
+    )
   return (
     <div className="station-pick">
       <div className="search-input-wrap">
@@ -1295,16 +870,12 @@ function StationSelect({
           autoFocus={open}
           onFocus={() => setOpen(true)}
           onChange={(e) => {
-            setQ(e.target.value);
-            setOpen(true);
+            setQ(e.target.value)
+            setOpen(true)
           }}
         />
         {q && (
-          <button
-            className="search-clear"
-            aria-label="Clear search"
-            onClick={() => setQ("")}
-          >
+          <button className="search-clear" aria-label="Clear search" onClick={() => setQ('')}>
             ✕
           </button>
         )}
@@ -1315,44 +886,31 @@ function StationSelect({
             {shown.map((s) => (
               <li key={s.id}>
                 <button
-                  className={s.id === value ? "on" : ""}
+                  className={s.id === value ? 'on' : ''}
                   onClick={() => {
-                    onChange(s.id);
-                    setQ("");
-                    setOpen(false);
+                    onChange(s.id)
+                    setQ('')
+                    setOpen(false)
                   }}
                 >
                   {s.name}
-                  {s.lines.length > 0 && (
-                    <span className="hint">
-                      {" "}
-                      {s.lines.slice(0, 3).join(", ")}
-                    </span>
-                  )}
+                  {s.lines.length > 0 && <span className="hint"> {s.lines.slice(0, 3).join(', ')}</span>}
                 </button>
               </li>
             ))}
-            {shown.length === 0 && (
-              <li className="hint">No station matches.</li>
-            )}
+            {shown.length === 0 && <li className="hint">No station matches.</li>}
           </ul>
-          <button
-            className="station-done"
-            onClick={() => (setQ(""), setOpen(false))}
-          >
+          <button className="station-done" onClick={() => (setQ(''), setOpen(false))}>
             Cancel
           </button>
         </>
       )}
     </div>
-  );
+  )
 }
 
-type EventRow = { at: number; ev: TimelineEvent; i: number };
-type Row =
-  | EventRow
-  | { at: number; curse: ReviewCurse }
-  | { at: number; group: EventRow[] };
+type EventRow = { at: number; ev: TimelineEvent; i: number }
+type Row = EventRow | { at: number; curse: ReviewCurse } | { at: number; group: EventRow[] }
 
 function TimelineRow({
   ev,
@@ -1364,215 +922,142 @@ function TimelineRow({
   on,
   onPick,
 }: {
-  ev: TimelineEvent;
-  travel?: Travel;
-  curse?: ReviewCurse;
-  endgame?: boolean;
-  randomized?: boolean;
-  units: "imperial" | "metric";
-  on: boolean;
-  onPick: () => void;
+  ev: TimelineEvent
+  travel?: Travel
+  curse?: ReviewCurse
+  endgame?: boolean
+  randomized?: boolean
+  units: 'imperial' | 'metric'
+  on: boolean
+  onPick: () => void
 }) {
   const text =
-    ev.kind === "question"
+    ev.kind === 'question'
       ? describeRecord(ev.record, units)
-      : `${ev.kind === "out" ? "Crossed out" : "Put back"} ${NAME.get(ev.stationId) ?? ev.stationId}`;
-  const photo = ev.kind === "question" && ev.record.kind === "photo";
+      : `${ev.kind === 'out' ? 'Crossed out' : 'Put back'} ${NAME.get(ev.stationId) ?? ev.stationId}`
+  const photo = ev.kind === 'question' && ev.record.kind === 'photo'
   return (
-    <li className={on ? "review-on" : ""} onClick={onPick}>
+    <li className={on ? 'review-on' : ''} onClick={onPick}>
       <div className="qtext">
         <span className="review-time">{clock(ev.at)}</span> {text}
         {photo && !endgame && <span className="tag">unranked</span>}
         {curse && !endgame && <span className="tag curse">curse time</span>}
         {endgame && <span className="tag">endgame, not ranked</span>}
-        {randomized && !endgame && (
-          <span className="tag">randomized, not ranked</span>
-        )}
-        {ev.kind === "question" && ev.record.curse && (
-          <span className="tag curse">curse info</span>
-        )}
+        {randomized && !endgame && <span className="tag">randomized, not ranked</span>}
+        {ev.kind === 'question' && ev.record.curse && <span className="tag curse">curse info</span>}
       </div>
       <div className="qreward">
-        {ev.before === ev.left
-          ? `${ev.left} left`
-          : `${ev.before} → ${ev.left} left`}
-        {ev.keptHider === false && (
-          <span className="tag veto">ruled out hider's station</span>
-        )}
+        {ev.before === ev.left ? `${ev.left} left` : `${ev.before} → ${ev.left} left`}
+        {ev.keptHider === false && <span className="tag veto">ruled out hider's station</span>}
       </div>
       {travel && (
         <div className="hint">
-          Fastest from{" "}
-          {travel.afterCurse
-            ? `where ${travel.afterCurse} was cleared`
-            : "last spot"}
-          {travel.ride && " to the thermometer start"}: {travel.fastest} min (
-          {travel.via}) · took {travel.took} min
-          {travel.onBoard.length > 0 &&
-            ` · asked on a train, counted from ${travel.onBoard.join(" and ")}`}
+          Fastest from {travel.afterCurse ? `where ${travel.afterCurse} was cleared` : 'last spot'}
+          {travel.ride && ' to the thermometer start'}: {travel.fastest} min ({travel.via}) · took {travel.took} min
+          {travel.onBoard.length > 0 && ` · asked on a train, counted from ${travel.onBoard.join(' and ')}`}
           {scheduleMismatch(travel.fastest, travel.took) ? (
             <span className="tag">schedule mismatch, not counted</span>
           ) : (
-            travel.fastest > travel.took && " · beat the estimate, 0 min lost"
+            travel.fastest > travel.took && ' · beat the estimate, 0 min lost'
           )}
         </div>
       )}
       {travel?.ride && (
         <div className="hint">
-          Thermometer ride, fastest: {travel.ride.fastest} min (
-          {travel.ride.via}) · took {travel.ride.took} min
+          Thermometer ride, fastest: {travel.ride.fastest} min ({travel.ride.via}) · took {travel.ride.took} min
           {scheduleMismatch(travel.ride.fastest, travel.ride.took) ? (
             <span className="tag">schedule mismatch, not counted</span>
           ) : (
-            travel.ride.fastest > travel.ride.took &&
-            " · beat the estimate, 0 min lost"
+            travel.ride.fastest > travel.ride.took && ' · beat the estimate, 0 min lost'
           )}
         </div>
       )}
     </li>
-  );
+  )
 }
 
-function GroupRow({
-  group,
-  on,
-  onPick,
-}: {
-  group: EventRow[];
-  on: boolean;
-  onPick: () => void;
-}) {
-  const a = group[0].ev;
-  const z = group[group.length - 1].ev;
-  const verb = a.kind === "out" ? "Crossed out" : "Put back";
+function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPick: () => void }) {
+  const a = group[0].ev
+  const z = group[group.length - 1].ev
+  const verb = a.kind === 'out' ? 'Crossed out' : 'Put back'
   return (
-    <li className={on ? "review-on" : ""}>
+    <li className={on ? 'review-on' : ''}>
       <details className="review-group">
         <summary onClick={onPick}>
           <div className="qtext">
             <span className="review-time">
               {clock(a.at)}
               {clock(z.at) !== clock(a.at) && `–${clock(z.at)}`}
-            </span>{" "}
+            </span>{' '}
             {verb} {group.length} stations
           </div>
           <div className="qreward">
             {a.before} → {z.left} left
-            {group.some((g) => g.ev.keptHider === false) && (
-              <span className="tag veto">ruled out hider's station</span>
-            )}
+            {group.some((g) => g.ev.keptHider === false) && <span className="tag veto">ruled out hider's station</span>}
           </div>
         </summary>
         <ul>
           {group.map((g) => (
             <li key={g.i}>
-              {g.ev.kind !== "question" &&
-                (NAME.get(g.ev.stationId) ?? g.ev.stationId)}
-              {g.ev.keptHider === false && (
-                <span className="tag veto">hider's station</span>
-              )}
+              {g.ev.kind !== 'question' && (NAME.get(g.ev.stationId) ?? g.ev.stationId)}
+              {g.ev.keptHider === false && <span className="tag veto">hider's station</span>}
             </li>
           ))}
         </ul>
       </details>
     </li>
-  );
+  )
 }
 
-function CurseRow({
-  curse,
-  trips,
-  on,
-  onPick,
-}: {
-  curse: ReviewCurse;
-  trips?: CurseTrips;
-  on: boolean;
-  onPick: () => void;
-}) {
-  const listed = trips?.listed;
-  const hind = trips?.hindsight;
-  const lost = listed ? Math.max(0, listed.took - listed.fastest) : null;
+function CurseRow({ curse, trips, on, onPick }: { curse: ReviewCurse; trips?: CurseTrips; on: boolean; onPick: () => void }) {
+  const listed = trips?.listed
+  const hind = trips?.hindsight
+  const lost = listed ? Math.max(0, listed.took - listed.fastest) : null
   return (
-    <li className={on ? "review-on" : ""} onClick={onPick}>
+    <li className={on ? 'review-on' : ''} onClick={onPick}>
       <div className="qtext">
-        <span className="review-time">{clock(curse.startAt)}</span> Curse:{" "}
-        {curse.name || "unnamed"}
+        <span className="review-time">{clock(curse.startAt)}</span> Curse: {curse.name || 'unnamed'}
         <span className="tag curse">curse time</span>
       </div>
       <div className="qreward">
-        {clock(curse.startAt)}–{clock(curse.endAt)} · {curseMinutes(curse)} min,
-        not ranked
+        {clock(curse.startAt)}–{clock(curse.endAt)} · {curseMinutes(curse)} min, not ranked
       </div>
       {listed && (
         <div className="hint">
-          Fastest to clear: {listed.fastest} min to{" "}
-          {NAME.get(listed.place) ?? listed.place} ({listed.via}) · took{" "}
-          {listed.took} min
-          {listed && scheduleMismatch(listed.fastest, listed.took) ? (
-            <span className="tag">schedule mismatch, not counted</span>
-          ) : lost ? (
-            ` · ${lost} min lost`
-          ) : (
-            " · no time lost"
-          )}
+          Fastest to clear: {listed.fastest} min to {NAME.get(listed.place) ?? listed.place} ({listed.via}) · took {listed.took} min
+          {listed && scheduleMismatch(listed.fastest, listed.took) ? <span className="tag">schedule mismatch, not counted</span> : lost ? ` · ${lost} min lost` : ' · no time lost'}
         </div>
       )}
       {hind && (
         <div className="hint">
           Hindsight: {hind.fastest} min to {NAME.get(hind.place) ?? hind.place}
-          {listed && hind.fastest < listed.fastest
-            ? ` (${listed.fastest - hind.fastest} min faster, not counted)`
-            : " (not counted)"}
+          {listed && hind.fastest < listed.fastest ? ` (${listed.fastest - hind.fastest} min faster, not counted)` : ' (not counted)'}
         </div>
       )}
     </li>
-  );
+  )
 }
 
-function PlaceList({
-  ids,
-  options,
-  onChange,
-}: {
-  ids: string[];
-  options: Station[];
-  onChange: (ids: string[]) => void;
-}) {
+function PlaceList({ ids, options, onChange }: { ids: string[]; options: Station[]; onChange: (ids: string[]) => void }) {
   return (
     <div className="review-places">
       {ids.map((id) => (
         <span key={id} className="station-chip">
           <span className="station-chip-name">{NAME.get(id) ?? id}</span>
-          <button
-            type="button"
-            className="station-chip-x"
-            aria-label={`Remove ${NAME.get(id) ?? id}`}
-            onClick={() => onChange(ids.filter((x) => x !== id))}
-          >
+          <button type="button" className="station-chip-x" aria-label={`Remove ${NAME.get(id) ?? id}`} onClick={() => onChange(ids.filter((x) => x !== id))}>
             ✕
           </button>
         </span>
       ))}
-      <StationSelect
-        value={undefined}
-        options={options.filter((s) => !ids.includes(s.id))}
-        onChange={(v) => v && onChange([...ids, v])}
-      />
+      <StationSelect value={undefined} options={options.filter((s) => !ids.includes(s.id))} onChange={(v) => v && onChange([...ids, v])} />
     </div>
-  );
+  )
 }
 
 // "lat, lon" text box; keeps what's typed until it parses, blank clears it.
-function SpotInput({
-  value,
-  onChange,
-}: {
-  value?: LatLng;
-  onChange: (v?: LatLng) => void;
-}) {
-  const [text, setText] = useState(value ? `${value.lat}, ${value.lon}` : "");
-  const bad = text.trim() !== "" && !parseSpot(text);
+function SpotInput({ value, onChange }: { value?: LatLng; onChange: (v?: LatLng) => void }) {
+  const [text, setText] = useState(value ? `${value.lat}, ${value.lon}` : '')
+  const bad = text.trim() !== '' && !parseSpot(text)
   return (
     <input
       value={text}
@@ -1580,12 +1065,12 @@ function SpotInput({
       aria-invalid={bad}
       title={bad ? 'Use "lat, lon", e.g. 37.7749, -122.4194' : undefined}
       onChange={(e) => {
-        setText(e.target.value);
-        const spot = parseSpot(e.target.value);
-        if (spot || !e.target.value.trim()) onChange(spot ?? undefined);
+        setText(e.target.value)
+        const spot = parseSpot(e.target.value)
+        if (spot || !e.target.value.trim()) onChange(spot ?? undefined)
       }}
     />
-  );
+  )
 }
 
 // Curses entered after the game: a window is all that's needed; places are optional.
@@ -1595,124 +1080,66 @@ function CurseEditor({
   defaultAt,
   onChange,
 }: {
-  curses: ReviewCurse[];
-  options: Station[];
-  defaultAt: number;
-  onChange: (next: ReviewCurse[]) => void;
+  curses: ReviewCurse[]
+  options: Station[]
+  defaultAt: number
+  onChange: (next: ReviewCurse[]) => void
 }) {
   const addBtn = (
     <button
       type="button"
-      onClick={() =>
-        onChange([
-          ...curses,
-          {
-            id: `curse-${Date.now().toString(36)}`,
-            name: "",
-            startAt: defaultAt,
-            endAt: defaultAt + 15 * 60_000,
-          },
-        ])
-      }
+      onClick={() => onChange([...curses, { id: `curse-${Date.now().toString(36)}`, name: '', startAt: defaultAt, endAt: defaultAt + 15 * 60_000 }])}
     >
       Add curse
     </button>
-  );
-  const set = (id: string, patch: Partial<ReviewCurse>) =>
-    onChange(curses.map((c) => (c.id === id ? { ...c, ...patch } : c)));
+  )
+  const set = (id: string, patch: Partial<ReviewCurse>) => onChange(curses.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   return (
     <div className="review-curses">
       <h3>Curses</h3>
       <p className="hint">
-        The window between cast and cleared is curse time: nothing in it is
-        ranked. With where it was cleared, the trip from there to the next
-        question is ranked again. Places where it could be cleared are optional;
-        with them, the trip is checked against the fastest one. Hindsight places
-        are only a side note.
+        The window between cast and cleared is curse time: nothing in it is ranked. With where it was cleared, the trip
+        from there to the next question is ranked again. Places where it could be cleared are optional; with them, the
+        trip is checked against the fastest one. Hindsight places are only a side note.
       </p>
       {curses.map((c, i) => (
         <div key={c.id} className="review-curse">
           <div className="row">
             <label>Curse</label>
-            <input
-              value={c.name}
-              placeholder="e.g. Planespotter"
-              onChange={(e) => set(c.id, { name: e.target.value })}
-            />
+            <input value={c.name} placeholder="e.g. Planespotter" onChange={(e) => set(c.id, { name: e.target.value })} />
           </div>
           <div className="row">
             <label>Cast</label>
-            <input
-              type="datetime-local"
-              value={toLocalInput(c.startAt)}
-              onChange={(e) =>
-                set(c.id, {
-                  startAt: fromLocalInput(e.target.value) ?? c.startAt,
-                })
-              }
-            />
+            <input type="datetime-local" value={toLocalInput(c.startAt)} onChange={(e) => set(c.id, { startAt: fromLocalInput(e.target.value) ?? c.startAt })} />
           </div>
           <div className="row">
             <label>Cleared</label>
-            <input
-              type="datetime-local"
-              value={toLocalInput(c.endAt)}
-              onChange={(e) =>
-                set(c.id, { endAt: fromLocalInput(e.target.value) ?? c.endAt })
-              }
-            />
+            <input type="datetime-local" value={toLocalInput(c.endAt)} onChange={(e) => set(c.id, { endAt: fromLocalInput(e.target.value) ?? c.endAt })} />
           </div>
           <div className="row">
             <label>Cleared at</label>
-            <StationSelect
-              value={c.clearStation}
-              options={options}
-              onChange={(v) => set(c.id, { clearStation: v })}
-            />
+            <StationSelect value={c.clearStation} options={options} onChange={(v) => set(c.id, { clearStation: v })} />
           </div>
           <div className="row">
             <label>Or exact spot</label>
-            <SpotInput
-              value={c.clearSpot}
-              onChange={(v) => set(c.id, { clearSpot: v })}
-            />
+            <SpotInput value={c.clearSpot} onChange={(v) => set(c.id, { clearSpot: v })} />
           </div>
-          <p className="hint">
-            Paste "lat, lon" if it wasn't cleared at a station; it wins over the
-            station.
-          </p>
+          <p className="hint">Paste "lat, lon" if it wasn't cleared at a station; it wins over the station.</p>
           <div className="row">
             <label>Seekers were at</label>
-            <StationSelect
-              value={c.fromStation}
-              options={options}
-              onChange={(v) => set(c.id, { fromStation: v })}
-            />
+            <StationSelect value={c.fromStation} options={options} onChange={(v) => set(c.id, { fromStation: v })} />
           </div>
-          <p className="hint">
-            Leave blank to use the last question's spot before the cast.
-          </p>
+          <p className="hint">Leave blank to use the last question's spot before the cast.</p>
           <div className="row">
             <label>Could clear at</label>
-            <PlaceList
-              ids={c.clearAt ?? []}
-              options={options}
-              onChange={(ids) => set(c.id, { clearAt: ids })}
-            />
+            <PlaceList ids={c.clearAt ?? []} options={options} onChange={(ids) => set(c.id, { clearAt: ids })} />
           </div>
           <div className="row">
             <label>Hindsight places</label>
-            <PlaceList
-              ids={c.hindsightAt ?? []}
-              options={options}
-              onChange={(ids) => set(c.id, { hindsightAt: ids })}
-            />
+            <PlaceList ids={c.hindsightAt ?? []} options={options} onChange={(ids) => set(c.id, { hindsightAt: ids })} />
           </div>
           <div className="review-curse-actions">
-            <button
-              type="button"
-              onClick={() => onChange(curses.filter((x) => x.id !== c.id))}
-            >
+            <button type="button" onClick={() => onChange(curses.filter((x) => x.id !== c.id))}>
               Remove curse
             </button>
             {i === curses.length - 1 && addBtn}
@@ -1721,5 +1148,5 @@ function CurseEditor({
       ))}
       {curses.length === 0 && addBtn}
     </div>
-  );
+  )
 }
