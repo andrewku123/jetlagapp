@@ -409,6 +409,13 @@ function RoundView({
     const { tt, sec } = timetables(net)(leave)
     return tt ? { leave, ids: hiderReach(tt, from, sec, cutoffMin) } : null
   }, [net, setup.startAt, setup.startStation, setup.startSpot, game.gameSize, cutoffMin])
+  // Only hand cross-outs before the first question are judged: after that the
+  // answers can explain them.
+  const firstQuestionAt = game.questions[0]?.createdAt ?? Infinity
+  const couldReach = useCallback(
+    (ev: TimelineEvent) => ev.kind === 'out' && ev.at < firstQuestionAt && !!reach?.ids.has(ev.stationId),
+    [reach, firstQuestionAt],
+  )
   const standIn = useMemo(() => {
     if (!net || net === 'none' || !questions.length) return null
     const { date } = pacificTime(questions[0].createdAt)
@@ -578,7 +585,7 @@ function RoundView({
                     <GroupRow
                       key={`g-${r.group[0].i}`}
                       group={r.group}
-                      reach={reach?.ids}
+                      couldReach={couldReach}
                       on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.group[r.group.length - 1].ev.at)}
                     />
@@ -592,7 +599,7 @@ function RoundView({
                       curse={r.ev.kind === 'question' ? cursed.get(r.ev.record.id) : undefined}
                       endgame={r.ev.kind === 'question' && setup.endgameStartAt !== undefined && r.ev.record.createdAt >= setup.endgameStartAt}
                       randomized={r.ev.kind === 'question' && randomized.has(r.ev.record.id)}
-                      reachable={r.ev.kind === 'out' && !!reach?.ids.has(r.ev.stationId)}
+                      reachable={couldReach(r.ev)}
                       units={game.units}
                       on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.ev.at)}
@@ -637,7 +644,7 @@ function RoundView({
               </div>
               <p className="hint">
                 {reach
-                  ? `Best case for the hider (3 m/s run in a straight line, instant transfers within 200 m, no wait to board), leaving at ${clock(reach.leave)}: ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min. Hand cross-outs of these are tagged "hider could reach it".`
+                  ? `Best case for the hider (3 m/s run in a straight line, instant transfers within 200 m, no wait to board), leaving at ${clock(reach.leave)}: ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min. Hand cross-outs of these made before the first question are tagged "hider could reach it".`
                   : 'Set seekers released and the start station (or exact start) to check hand cross-outs against where the hider could have got to.'}
               </p>
               <div className="row">
@@ -940,8 +947,8 @@ function SpotInput({ value, onChange }: { value?: LatLng; onChange: (v: LatLng |
   )
 }
 
-function GroupRow({ group, reach, on, onPick }: { group: EventRow[]; reach?: Set<string>; on: boolean; onPick: () => void }) {
-  const reachable = (g: EventRow) => g.ev.kind === 'out' && !!reach?.has(g.ev.stationId)
+function GroupRow({ group, couldReach, on, onPick }: { group: EventRow[]; couldReach: (ev: TimelineEvent) => boolean; on: boolean; onPick: () => void }) {
+  const reachable = (g: EventRow) => couldReach(g.ev)
   const over = group.filter(reachable).length
   const a = group[0].ev
   const z = group[group.length - 1].ev
