@@ -93,6 +93,12 @@ export function buildTimeline(
   return events
 }
 
+// Seekers can beat the timetable by a little (running, a bus ahead of
+// schedule). Up to max(3 min, 20% of the estimate) faster counts as 0 min lost;
+// more than that is a schedule mismatch and isn't counted.
+export const beatSlackMin = (fastest: number) => Math.max(3, 0.2 * fastest)
+export const scheduleMismatch = (fastest: number, took: number) => fastest - took > beatSlackMin(fastest)
+
 // When each question was asked. The game only logs when the answer came in, so
 // unless the review or the record says otherwise, assume one answer window
 // earlier (5 min; photos 10 min, or 20 in a large game), never before the

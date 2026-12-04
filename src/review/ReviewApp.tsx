@@ -23,7 +23,7 @@ import {
   type ReviewRound,
   type ReviewSetup,
 } from '../lib/reviewRounds'
-import { asActive, askTimes, buildTimeline, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
+import { asActive, askTimes, buildTimeline, scheduleMismatch, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
 import { arrivalAt, BOARD_BUFFER_S, dayTimetable, earliestArrivals, legsTo, pacificTime, quickestTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
 import { curseMinutes, curseOrigin, curseOver, fastestClear, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import type { LatLng, QuestionRecord, Station } from '../types'
@@ -766,7 +766,11 @@ function TimelineRow({
         <div className="hint">
           Fastest from last spot: {travel.fastest} min ({travel.via}) · took {travel.took} min
           {travel.onBoard.length > 0 && ` · asked on a train, counted from ${travel.onBoard.join(' and ')}`}
-          {travel.fastest > travel.took && <span className="tag">schedule mismatch, not counted</span>}
+          {scheduleMismatch(travel.fastest, travel.took) ? (
+            <span className="tag">schedule mismatch, not counted</span>
+          ) : (
+            travel.fastest > travel.took && ' · beat the estimate, 0 min lost'
+          )}
         </div>
       )}
     </li>
@@ -822,7 +826,7 @@ function CurseRow({ curse, trips, on, onPick }: { curse: ReviewCurse; trips?: Cu
       {listed && (
         <div className="hint">
           Fastest to clear: {listed.fastest} min to {NAME.get(listed.place) ?? listed.place} ({listed.via}) · took {listed.took} min
-          {listed && listed.fastest > listed.took ? <span className="tag">schedule mismatch, not counted</span> : lost ? ` · ${lost} min lost` : ' · no time lost'}
+          {listed && scheduleMismatch(listed.fastest, listed.took) ? <span className="tag">schedule mismatch, not counted</span> : lost ? ` · ${lost} min lost` : ' · no time lost'}
         </div>
       )}
       {hind && (
