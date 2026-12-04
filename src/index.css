@@ -227,6 +227,11 @@ body { background: var(--bg); color: var(--text); }
 .poi-stations-label { font-size: 12px; color: var(--muted); }
 
 button { font: inherit; }
+/* dark default for buttons no other rule styles (Show all, Copy board code…);
+   :where keeps it at zero specificity so every class rule still wins */
+:where(button) { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
+:where(button):hover:not(:disabled) { border-color: var(--muted); }
+:where(button):disabled { color: var(--muted); opacity: .6; cursor: default; }
 .toggles button, .qactions button, .qform button { background: var(--panel2); color: var(--text); border: 1px solid var(--line); border-radius: 6px; padding: 6px 10px; cursor: pointer; }
 button.primary { background: var(--accent); border-color: var(--accent); color: #fff; width: 100%; margin-top: 10px; padding: 10px; font-weight: 600; }
 .qform-actions { display: flex; gap: 8px; margin-top: 10px; }
