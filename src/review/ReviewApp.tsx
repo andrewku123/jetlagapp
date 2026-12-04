@@ -8,7 +8,7 @@ import { emptyGame, loadGame, saveGame } from '../lib/storage'
 import { hidingRadiusMi } from '../lib/hidingZone'
 import { haversineMeters } from '../lib/geo'
 import { countyAt } from '../lib/counties'
-import { ELIGIBLE_HEADWAY_MIN } from '../data/questionSets'
+import { ELIGIBLE_HEADWAY_MIN, SIZE_PARAMS } from '../data/questionSets'
 import { ACTIVE_REGION_ID, MAP_NAME, REGIONS, setActiveRegion, stationsData } from '../data/regions'
 import {
   deleteRound,
@@ -21,14 +21,17 @@ import {
   loadSavedRounds,
   mergeRounds,
   pendingUploads,
+  REVIEW_API_URL,
   saveRound,
   saveSetup,
   type ReviewRound,
   type ReviewSetup,
 } from '../lib/reviewRounds'
 import { asActive, askTimes, buildTimeline, scheduleMismatch, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
-import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, rideOnTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
+import { arrivalAt, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificTime, rideOnTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
 import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
+import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
+import { groupPassword } from '../lib/gate'
 import type { GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -96,18 +99,66 @@ function useNetwork(): NetworkFile | null | 'none' {
 
 // One timetable per game day, read on a stand-in day when the saved file
 // doesn't cover it.
-const dayCache = new WeakMap<NetworkFile, Map<string, DayTimetable | null>>()
-function timetables(net: NetworkFile) {
-  let days = dayCache.get(net)
-  if (!days) dayCache.set(net, (days = new Map()))
+// On the recorded day, the recorder's train times replace the published ones
+// wherever it caught the train.
+const dayCache = new WeakMap<object, Map<string, DayTimetable | null>>()
+function timetables(net: NetworkFile, live: LiveDay | null = null) {
+  let days = dayCache.get(live ?? net)
+  if (!days) dayCache.set(live ?? net, (days = new Map()))
   return (t: number) => {
     const { date, sec } = pacificTime(t)
     if (!days.has(date)) {
       const d = serviceDate(net, date)
-      days.set(date, d ? dayTimetable(net, d, STATIONS) : null)
+      const tt = d ? dayTimetable(net, d, STATIONS) : null
+      days.set(date, tt && live && live.date === date && d === date ? applyLive(tt, live).tt : tt)
     }
     return { tt: days.get(date) ?? null, sec }
   }
+}
+
+type LiveState = { status: 'loading' | 'none' | 'error' } | { status: 'ok'; day: LiveDay; matched: number; added: number }
+
+// Recorder polls from an hour and a quarter before the seekers' release (the
+// hider's head start) to 15 min after the last question or the find.
+function useLiveDay(net: NetworkFile | null | 'none', questions: QuestionRecord[], startAt?: number, foundAt?: number): LiveState {
+  const first = questions[0]?.createdAt
+  const last = Math.max(questions[questions.length - 1]?.createdAt ?? 0, foundAt ?? 0)
+  const from = Math.min(startAt ?? Infinity, first ?? Infinity) - 75 * 60_000
+  const to = last + 15 * 60_000
+  const [state, setState] = useState<LiveState>({ status: 'loading' })
+  useEffect(() => {
+    if (!net || net === 'none' || !Number.isFinite(from) || !last) {
+      setState({ status: 'none' })
+      return
+    }
+    const date = pacificTime(first ?? from).date
+    const password = groupPassword()
+    if (!REVIEW_API_URL || !password) {
+      setState({ status: 'none' })
+      return
+    }
+    let alive = true
+    setState({ status: 'loading' })
+    Promise.all([
+      fetch(`${import.meta.env.BASE_URL}transit/${ACTIVE_REGION_ID}-live-stops.json`).then((r) => (r.ok ? (r.json() as Promise<LiveStopMap>) : null)),
+      fetchLiveTrips(REVIEW_API_URL, ACTIVE_REGION_ID, date, from, to, password),
+    ])
+      .then(([stops, trips]) => {
+        if (!alive) return
+        if (!stops || !trips.length) return setState({ status: 'none' })
+        const day: LiveDay = { date, trips, stops }
+        const d = serviceDate(net, date)
+        const tt = d === date ? dayTimetable(net, date, STATIONS) : null
+        if (!tt) return setState({ status: 'none' })
+        const { matched, added } = applyLive(tt, day)
+        setState({ status: 'ok', day, matched, added })
+      })
+      .catch(() => alive && setState({ status: 'error' }))
+    return () => {
+      alive = false
+    }
+  }, [net, first, from, to, last])
+  return state
 }
 
 // Fastest transit time between consecutive question spots, against how long it
@@ -125,6 +176,7 @@ function travelBetweenQuestions(
   randomized: Set<string> = new Set(),
   leftEarly: Set<string> = new Set(),
   started: Record<string, number> = {},
+  live: LiveDay | null = null,
 ): Map<string, Travel> {
   // Seekers move on once the previous answer is in (when it was logged), or as
   // soon as they asked if they left before the answer or asked from a train; the
@@ -132,7 +184,7 @@ function travelBetweenQuestions(
   const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
   const leftAt = (q: QuestionRecord) => (leftEarly.has(q.id) || onTrain.has(q.id) ? askedAt(q) : q.createdAt)
   const out = new Map<string, Travel>()
-  const day = timetables(net)
+  const day = timetables(net, live)
   const fastest = (from: LatLng, onBoard: string | undefined, to: LatLng, at: number) => {
     const { tt, sec } = day(at)
     if (!tt) return null
@@ -232,9 +284,15 @@ interface CurseTrips {
   hindsight: ClearTrip | null
 }
 
-function curseTrips(net: NetworkFile, curses: ReviewCurse[], questions: QuestionRecord[], onTrain: Set<string>): Map<string, CurseTrips> {
+function curseTrips(
+  net: NetworkFile,
+  curses: ReviewCurse[],
+  questions: QuestionRecord[],
+  onTrain: Set<string>,
+  live: LiveDay | null = null,
+): Map<string, CurseTrips> {
   const out = new Map<string, CurseTrips>()
-  const day = timetables(net)
+  const day = timetables(net, live)
   for (const c of curses) {
     if (!c.clearAt?.length && !c.hindsightAt?.length) continue
     const origin = curseOrigin(c, questions, STATIONS, (q) => travelSpot(q, onTrain)?.spot ?? null)
@@ -444,21 +502,43 @@ function RoundView({
   const questions = useMemo(() => countedQuestions(game, excluded), [game, excluded])
   const net = useNetwork()
   const curses = useMemo(() => setup.curses ?? [], [setup.curses])
+  const liveState = useLiveDay(net, game.questions, setup.startAt, setup.foundAt)
+  const live = liveState.status === 'ok' ? liveState.day : null
   const onTrain = useMemo(() => new Set(setup.onTrain ?? []), [setup.onTrain])
   const randomized = useMemo(() => new Set(setup.randomized ?? []), [setup.randomized])
   const leftEarly = useMemo(() => new Set(setup.leftEarly ?? []), [setup.leftEarly])
   const askAt = useMemo(() => askTimes(game.questions, game.gameSize, setup.askedAt), [game.questions, game.gameSize, setup.askedAt])
   const travel = useMemo(
-    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt) : new Map<string, Travel>()),
-    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt],
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live],
   )
   const cursed = useMemo(
     () => cursedQuestions(questions, curses, askAt, leftEarly, onTrain, setup.startedAt ?? {}, setup.startAt),
     [questions, curses, askAt, leftEarly, onTrain, setup.startedAt, setup.startAt],
   )
   const trips = useMemo(
-    () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain) : new Map<string, CurseTrips>()),
-    [net, curses, questions],
+    () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain, live) : new Map<string, CurseTrips>()),
+    [net, curses, questions, onTrain, live],
+  )
+  // Where the hider could have got to (best case): from the exact start spot (or
+  // the start station) at game start, one hiding period before the seekers were
+  // released, within the cutoff.
+  const cutoffMin = setup.cutoffMin ?? REVIEW_CUTOFF_MIN[game.gameSize]
+  const reach = useMemo(() => {
+    if (!net || net === 'none' || setup.startAt === undefined) return null
+    const s = STATIONS.find((x) => x.id === setup.startStation)
+    const from = setup.startSpot ?? (s ? { lat: s.lat, lon: s.lon } : null)
+    if (!from) return null
+    const leave = setup.startAt - SIZE_PARAMS[game.gameSize].hidingPeriodMin * 60_000
+    const { tt, sec } = timetables(net)(leave)
+    return tt ? { leave, ids: hiderReach(tt, from, sec, cutoffMin) } : null
+  }, [net, setup.startAt, setup.startStation, setup.startSpot, game.gameSize, cutoffMin])
+  // Only hand cross-outs before the first question are judged: after that the
+  // answers can explain them.
+  const firstQuestionAt = game.questions[0]?.createdAt ?? Infinity
+  const couldReach = useCallback(
+    (ev: TimelineEvent) => ev.kind === 'out' && ev.at < firstQuestionAt && !!reach?.ids.has(ev.stationId),
+    [reach, firstQuestionAt],
   )
   const standIn = useMemo(() => {
     if (!net || net === 'none' || !questions.length) return null
@@ -528,7 +608,6 @@ function RoundView({
     onSaved(setup)
     setSaveMsg(ok ? 'Saved for everyone.' : round.remote ? "Saved on this phone; couldn't reach the server." : 'Saved on this phone.')
   }
-  const cutoffDefault = REVIEW_CUTOFF_MIN[game.gameSize]
   const stationOptions = useMemo(() => [...base].sort((a, b) => a.name.localeCompare(b.name)), [base])
 
   return (
@@ -623,6 +702,15 @@ function RoundView({
                   weekday).
                 </p>
               )}
+              <p className="hint">
+                {liveState.status === 'ok'
+                  ? `Train times: the recorder's real times for ${liveState.matched + liveState.added} trains this day (${liveState.added} not in the published schedule); the published timetable for any train it didn't catch.`
+                  : liveState.status === 'loading'
+                    ? 'Loading the recorder\'s real train times…'
+                    : liveState.status === 'error'
+                      ? "Couldn't reach the recorder, so train times are the published timetable."
+                      : 'The recorder has no train times for this round, so train times are the published timetable.'}
+              </p>
               {events.length === 0 && <p className="hint">Nothing was logged in this round.</p>}
               <ul className="qlist review-timeline">
                 {rows.map((r) =>
@@ -630,6 +718,7 @@ function RoundView({
                     <GroupRow
                       key={`g-${r.group[0].i}`}
                       group={r.group}
+                      couldReach={couldReach}
                       on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.group[r.group.length - 1].ev.at)}
                     />
@@ -643,6 +732,7 @@ function RoundView({
                       curse={r.ev.kind === 'question' ? cursed.get(r.ev.record.id) : undefined}
                       endgame={r.ev.kind === 'question' && setup.endgameStartAt !== undefined && r.ev.record.createdAt >= setup.endgameStartAt}
                       randomized={r.ev.kind === 'question' && randomized.has(r.ev.record.id)}
+                      reachable={couldReach(r.ev)}
                       units={game.units}
                       on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.ev.at)}
@@ -667,6 +757,11 @@ function RoundView({
                 <StationSelect value={setup.startStation} options={stationOptions} onChange={(v) => edit({ startStation: v })} />
               </div>
               <div className="row">
+                <label>Exact start</label>
+                <SpotInput value={setup.startSpot} onChange={(v) => edit({ startSpot: v })} />
+              </div>
+              <p className="hint">Optional: paste the lat, lon where the last hider was found. The hider reach check runs from there instead of the start station.</p>
+              <div className="row">
                 <label>Hider's station</label>
                 <StationSelect value={setup.hiderStation} options={stationOptions} onChange={(v) => edit({ hiderStation: v })} />
               </div>
@@ -676,10 +771,15 @@ function RoundView({
                 <input
                   type="number"
                   min={1}
-                  value={setup.cutoffMin ?? cutoffDefault}
+                  value={cutoffMin}
                   onChange={(e) => edit({ cutoffMin: e.target.value ? Number(e.target.value) : undefined })}
                 />
               </div>
+              <p className="hint">
+                {reach
+                  ? `Best case for the hider (3 m/s run in a straight line, instant transfers within 200 m, no wait to board), leaving at ${clock(reach.leave)}: ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min. Hand cross-outs of these made before the first question are tagged "hider could reach it".`
+                  : 'Set seekers released and the start station (or exact start) to check hand cross-outs against where the hider could have got to.'}
+              </p>
               <div className="row">
                 <label>Endgame started</label>
                 <input type="datetime-local" value={toLocalInput(setup.endgameStartAt)} onChange={(e) => edit({ endgameStartAt: fromLocalInput(e.target.value) })} />
@@ -935,6 +1035,7 @@ function TimelineRow({
   curse,
   endgame,
   randomized,
+  reachable,
   units,
   on,
   onPick,
@@ -944,6 +1045,7 @@ function TimelineRow({
   curse?: ReviewCurse
   endgame?: boolean
   randomized?: boolean
+  reachable?: boolean
   units: 'imperial' | 'metric'
   on: boolean
   onPick: () => void
@@ -966,6 +1068,7 @@ function TimelineRow({
       <div className="qreward">
         {ev.before === ev.left ? `${ev.left} left` : `${ev.before} → ${ev.left} left`}
         {ev.keptHider === false && <span className="tag veto">ruled out hider's station</span>}
+        {reachable && <span className="tag veto">hider could reach it</span>}
       </div>
       {travel && (
         <div className="hint">
@@ -993,7 +1096,9 @@ function TimelineRow({
   )
 }
 
-function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPick: () => void }) {
+function GroupRow({ group, couldReach, on, onPick }: { group: EventRow[]; couldReach: (ev: TimelineEvent) => boolean; on: boolean; onPick: () => void }) {
+  const reachable = (g: EventRow) => couldReach(g.ev)
+  const over = group.filter(reachable).length
   const a = group[0].ev
   const z = group[group.length - 1].ev
   const verb = a.kind === 'out' ? 'Crossed out' : 'Put back'
@@ -1011,6 +1116,7 @@ function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPic
           <div className="qreward">
             {a.before} → {z.left} left
             {group.some((g) => g.ev.keptHider === false) && <span className="tag veto">ruled out hider's station</span>}
+            {over > 0 && <span className="tag veto">hider could reach {over}</span>}
           </div>
         </summary>
         <ul>
@@ -1018,6 +1124,7 @@ function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPic
             <li key={g.i}>
               {g.ev.kind !== 'question' && (NAME.get(g.ev.stationId) ?? g.ev.stationId)}
               {g.ev.keptHider === false && <span className="tag veto">hider's station</span>}
+              {reachable(g) && <span className="tag veto">hider could reach it</span>}
             </li>
           ))}
         </ul>
