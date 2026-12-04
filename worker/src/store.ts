@@ -2,10 +2,10 @@ import type { Env, PackedTrip } from './feeds'
 import { addDays, pacific, pacificToMs } from './time'
 import { gunzip } from './util'
 
-// Raw polls (with Muni buses, ~95 MB a weekday) stay for today and the RAW_DAYS
-// before it. Train times (trip_times, ~1 MB a day) stay RETENTION_DAYS, and
+// Raw polls (~17 MB a weekday) stay for today and the RAW_DAYS before it.
+// Train times (trip_times, ~0.2 MB a day) stay RETENTION_DAYS, and
 // forever on days a saved round or keep holds.
-export const RAW_DAYS = 2
+export const RAW_DAYS = 4
 export const RETENTION_DAYS = 30
 // D1's free plan caps a database at 500 MB; past this, the oldest raw days go
 // first, even inside RAW_DAYS (never today's).
