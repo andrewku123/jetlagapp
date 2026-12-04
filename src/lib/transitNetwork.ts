@@ -221,24 +221,35 @@ export function arrivalAt(tt: DayTimetable, a: Arrivals, point: LatLng): { at: n
   return { at: best, station }
 }
 
-// The quickest trip when the first train needs no wait (the seekers were already
-// on it): the shortest door-to-door time over every start in the next `window`.
-export function quickestTrip(
+// The trip when the seekers are already aboard a train at `origin` (a station)
+// at t0: they may be on any train that left it from `back` seconds before t0,
+// and follow the timetable from there. Otherwise they leave from the station as
+// normal (walking, or waiting for a train).
+export function rideOnTrip(
   tt: DayTimetable,
   origin: LatLng,
   point: LatLng,
   t0: number,
-  window = 30 * 60,
+  back = 3 * 60,
 ): { secs: number; legs: Leg[] } {
-  let best: { secs: number; a: Arrivals; station: number } | null = null
-  for (let w = 0; w <= window; w += 60) {
-    const a = earliestArrivals(tt, origin, t0 + w, t0 + w + 3 * 3600)
-    const r = arrivalAt(tt, a, point)
-    const secs = r.at - (t0 + w)
-    if (!best || secs < best.secs) best = { secs, a, station: r.station }
+  const plain = earliestArrivals(tt, origin, t0, t0 + 3 * 3600)
+  const best = arrivalAt(tt, plain, point)
+  let at = best.at
+  let a = plain
+  let station = best.station
+  const aboard = earliestArrivals(tt, origin, t0 - back - BOARD_BUFFER_S, t0 + 3 * 3600)
+  for (let s = 0; s < tt.stations.length; s++) {
+    if (!Number.isFinite(aboard.arr[s])) continue
+    const t = aboard.arr[s] + walkSeconds(tt.stations[s], point)
+    if (t >= at) continue
+    // Only trips whose first move is riding on from this station count.
+    const [first, second] = legsTo(tt, aboard, s)
+    if (first?.kind !== 'walk' || first.from !== null || walkSeconds(origin, tt.stations[first.to]) > 1 || second?.kind !== 'ride') continue
+    at = t
+    a = aboard
+    station = s
   }
-  const b = best!
-  return { secs: b.secs, legs: b.station < 0 ? [] : legsTo(tt, b.a, b.station) }
+  return { secs: Math.max(0, at - t0), legs: station < 0 ? [] : legsTo(tt, a, station) }
 }
 
 export type Leg =
