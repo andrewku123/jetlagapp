@@ -598,6 +598,7 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .review-timeline .review-group li { border: none; outline: none; border-radius: 0; margin: 0; padding: 1px 0; cursor: default; }
 .review-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .review-curse-actions { display: flex; gap: 8px; }
+.review-curses button { font-size: 13px; padding: 5px 10px; }
 .review-curses { margin: 12px 0; border-top: 1px solid #333; padding-top: 8px; }
 .review-curses h3 { font-size: 14px; margin: 4px 0; }
 .review-curse { border: 1px solid #35204d; border-radius: 6px; padding: 6px; margin: 8px 0; }
