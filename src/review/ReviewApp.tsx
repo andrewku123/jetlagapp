@@ -875,11 +875,6 @@ function RoundView({
                           {f}
                         </span>
                       ))}
-                      {added && (
-                        <button type="button" className="review-remove-q" onClick={() => edit({ added: setup.added?.filter((a) => a.id !== q.id) })}>
-                          Remove
-                        </button>
-                      )}
                       </div>
                       <label className="chk review-train">
                         <input
@@ -973,6 +968,11 @@ function RoundView({
                         </div>
                       )}
                       </div>
+                      {added && (
+                        <button type="button" className="review-remove-q" onClick={() => edit({ added: setup.added?.filter((a) => a.id !== q.id) })}>
+                          Remove
+                        </button>
+                      )}
                     </li>
                   )
                 })}
