@@ -161,14 +161,24 @@ function travelBetweenQuestions(
 }
 
 // Each question whose stretch since the previous one is cut by a curse and can't
-// be ranked from where it was cleared.
-function cursedQuestions(questions: QuestionRecord[], curses: ReviewCurse[], startAt?: number): Map<string, ReviewCurse> {
+// be ranked from where it was cleared. Timed like the travel rows: from leaving
+// the previous question to this one's ask.
+function cursedQuestions(
+  questions: QuestionRecord[],
+  curses: ReviewCurse[],
+  asked: Map<string, number>,
+  leftEarly: Set<string>,
+  onTrain: Set<string>,
+  startAt?: number,
+): Map<string, ReviewCurse> {
+  const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
   const out = new Map<string, ReviewCurse>()
   let prev = startAt
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
-    const c = prev === undefined ? null : curseOver(curses, prev, q.createdAt)
-    if (c && prev !== undefined && !resumeAfterCurse(curses, prev, q.createdAt, STATIONS)) out.set(q.id, c)
-    prev = q.createdAt
+    const to = askedAt(q)
+    const c = prev === undefined ? null : curseOver(curses, prev, to)
+    if (c && prev !== undefined && !resumeAfterCurse(curses, prev, to, STATIONS)) out.set(q.id, c)
+    prev = leftEarly.has(q.id) || onTrain.has(q.id) ? to : q.createdAt
   }
   return out
 }
@@ -398,7 +408,10 @@ function RoundView({
     () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly) : new Map<string, Travel>()),
     [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly],
   )
-  const cursed = useMemo(() => cursedQuestions(questions, curses, setup.startAt), [questions, curses, setup.startAt])
+  const cursed = useMemo(
+    () => cursedQuestions(questions, curses, askAt, leftEarly, onTrain, setup.startAt),
+    [questions, curses, askAt, leftEarly, onTrain, setup.startAt],
+  )
   const trips = useMemo(
     () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain) : new Map<string, CurseTrips>()),
     [net, curses, questions],
