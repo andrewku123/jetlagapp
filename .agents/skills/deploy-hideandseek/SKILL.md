@@ -11,29 +11,32 @@ out of the box.
 ## GitHub Pages (default, automatic)
 
 A workflow at `.github/workflows/deploy.yml` runs **lint → test → build** on every
-push to `main`/`master` and publishes `dist/` to Pages (a failing lint or test
-blocks the deploy). It sets the Vite `base` to `/<repo-name>/` automatically via
-the `BASE` env var.
+push to `main`/`master` and publishes `dist/` to the `gh-pages` branch (a failing
+lint or test blocks the deploy). It sets the Vite `base` to `/<repo-name>/`
+automatically via the `BASE` env var. Pages is set to **"Deploy from a branch"**
+(`gh-pages`, `/`), so GitHub runs its own Pages build after every gh-pages push.
 
-One-time setup in the GitHub repo:
-1. **Settings → Pages → Build and deployment → Source = "GitHub Actions"**.
-2. Push to `main`. The "Deploy to GitHub Pages" Action runs build → deploy.
-3. Site goes live at `https://<owner>.github.io/<repo>/`.
+### Failed Pages builds ("Page build failed.")
+Pages builds fail when another gh-pages push lands mid-build (that build is
+marked errored the second the next one starts) and, past ~10 builds an hour,
+new builds can error within seconds. Nothing retries them, so the live site can
+stay on an old build. Both workflows therefore end with
+`node scripts/ensure_pages_live.mjs`: it polls the live `version.json` until it
+carries the build id from `dist/version.json`, and when the latest build errored
+(or finished without our build going live) it re-requests one
+(`POST /pages/builds`, falling back to an empty gh-pages commit), backing off
+1 → 2 → 4 → 5 min. The job fails if the site isn't serving the build within
+`TIMEOUT_MIN` (30 for main, 20 for previews). So a green "Deploy to GitHub
+Pages" / "deploy-preview" run means that build is live.
+Logic tests: `npx vitest run scripts/ensure_pages_live.test.mjs`.
 
-If the deploy fails on permissions, confirm the workflow's
-`permissions: { pages: write, id-token: write }` block is present and that Pages
-is set to the GitHub Actions source (not "Deploy from a branch").
-
-## PR previews (per-branch) and the concurrency gotcha
+## PR previews (per-branch)
 Pushing a `devin/*` branch with an open PR triggers a **"Deploy PR previews"**
 Action (on `pull_request`) that publishes to
-`https://<owner>.github.io/<repo>/pr-preview/pr-<N>/`. This workflow uses a
-**shared concurrency group**, so when several PR branches are pushed close
-together the in-progress runs get **cancelled** — the result is a stale preview
-even though the branch HEAD is up to date and CI shows no failures (the run shows
-`completed/cancelled`, not failed). When updating multiple PRs in one go:
-- Push them **sequentially**, and push the PR you most want verified (usually the
-  app PR) **last**.
+`https://<owner>.github.io/<repo>/pr-preview/pr-<N>/`. Each PR has its own
+concurrency group (`gh-pages-preview-<branch>`) and main deploys have theirs, so
+previews no longer cancel each other or a main deploy. If a run still shows
+`completed/cancelled`:
 - Confirm its deploy actually finished with the Actions API, e.g.
   `GET /repos/<owner>/<repo>/actions/runs?branch=<branch>` and check the latest
   "Deploy PR previews" run is `completed/success` for your HEAD sha (not
