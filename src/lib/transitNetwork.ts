@@ -131,8 +131,33 @@ export interface Arrivals {
   boardConn: Int32Array // per trip: the connection it was boarded at
 }
 
+export interface ScanOpts {
+  walkMps: number // every walk leg, straight line
+  boardBufferS: number // time needed at a station before a train can be boarded
+  instantM: number // transfers between stops this close take no time
+}
+
+// Best case for the hider, so the reach check never over-eliminates: every walk
+// leg is a 3 m/s run in a straight line, stops up to 200 m apart are an instant
+// transfer, and any train leaving once they're there can be caught.
+export const HIDER_SCAN: ScanOpts = { walkMps: 3, boardBufferS: 0, instantM: 200 }
+
 // Earliest arrival at every station leaving `origin` at t0, walking or riding.
-export function earliestArrivals(tt: DayTimetable, origin: LatLng, t0: number, until = t0 + 6 * 3600): Arrivals {
+// Without `opts`, walks are WALK_MPS and every boarding needs BOARD_BUFFER_S.
+export function earliestArrivals(
+  tt: DayTimetable,
+  origin: LatLng,
+  t0: number,
+  until = t0 + 6 * 3600,
+  opts?: ScanOpts,
+): Arrivals {
+  const walk = opts ? (a: LatLng, b: LatLng) => haversineMeters(a, b) / opts.walkMps : walkSeconds
+  const buffer = opts ? opts.boardBufferS : BOARD_BUFFER_S
+  const footS = (s: number) => {
+    if (!opts) return s
+    const m = s * WALK_MPS
+    return m <= opts.instantM ? 0 : m / opts.walkMps
+  }
   const ns = tt.stations.length
   const arr = new Float64Array(ns)
   const viaConn = new Int32Array(ns).fill(-1)
@@ -140,7 +165,7 @@ export function earliestArrivals(tt: DayTimetable, origin: LatLng, t0: number, u
   const boardConn = new Int32Array(tt.tripRoute.length).fill(-1)
   for (let s = 0; s < ns; s++) {
     const p = tt.stations[s]
-    arr[s] = Number.isFinite(p.lat) ? t0 + walkSeconds(origin, p) : Infinity
+    arr[s] = Number.isFinite(p.lat) ? t0 + walk(origin, p) : Infinity
   }
   let lo = 0
   let hi = tt.dep.length
@@ -152,7 +177,7 @@ export function earliestArrivals(tt: DayTimetable, origin: LatLng, t0: number, u
   for (let i = lo; i < tt.dep.length && tt.dep[i] <= until; i++) {
     const trip = tt.trip[i]
     if (boardConn[trip] < 0) {
-      if (arr[tt.from[i]] + BOARD_BUFFER_S > tt.dep[i]) continue
+      if (arr[tt.from[i]] + buffer > tt.dep[i]) continue
       boardConn[trip] = i
     }
     const to = tt.to[i]
@@ -162,14 +187,23 @@ export function earliestArrivals(tt: DayTimetable, origin: LatLng, t0: number, u
     viaConn[to] = i
     viaFoot[to] = -1
     for (const f of tt.foot[to]) {
-      if (a + f.s < arr[f.to]) {
-        arr[f.to] = a + f.s
+      const fs = footS(f.s)
+      if (a + fs < arr[f.to]) {
+        arr[f.to] = a + fs
         viaConn[f.to] = -1
         viaFoot[f.to] = to
       }
     }
   }
   return { origin, t0, arr, viaConn, viaFoot, boardConn }
+}
+
+// Station ids the hider could reach (best case, HIDER_SCAN) from `origin` within
+// `minutes` of t0.
+export function hiderReach(tt: DayTimetable, origin: LatLng, t0: number, minutes: number): Set<string> {
+  const until = t0 + minutes * 60
+  const a = earliestArrivals(tt, origin, t0, until, HIDER_SCAN)
+  return new Set(tt.stations.filter((_, i) => a.arr[i] <= until).map((p) => p.id))
 }
 
 // Earliest arrival at any point: walk there directly, or ride to a station and walk.

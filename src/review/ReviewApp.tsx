@@ -5,7 +5,7 @@ import { emptyGame, loadGame, saveGame } from '../lib/storage'
 import { hidingRadiusMi } from '../lib/hidingZone'
 import { haversineMeters } from '../lib/geo'
 import { countyAt } from '../lib/counties'
-import { ELIGIBLE_HEADWAY_MIN } from '../data/questionSets'
+import { ELIGIBLE_HEADWAY_MIN, SIZE_PARAMS } from '../data/questionSets'
 import { ACTIVE_REGION_ID, MAP_NAME, REGIONS, setActiveRegion, stationsData } from '../data/regions'
 import {
   deleteRound,
@@ -24,7 +24,7 @@ import {
   type ReviewSetup,
 } from '../lib/reviewRounds'
 import { asActive, askTimes, buildTimeline, scheduleMismatch, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
-import { arrivalAt, BOARD_BUFFER_S, dayTimetable, earliestArrivals, legsTo, pacificTime, quickestTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
+import { arrivalAt, BOARD_BUFFER_S, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificTime, quickestTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
 import { curseMinutes, curseOrigin, curseOver, fastestClear, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import type { LatLng, QuestionRecord, Station } from '../types'
 
@@ -393,6 +393,17 @@ function RoundView({
     () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain) : new Map<string, CurseTrips>()),
     [net, curses, questions],
   )
+  // Where the hider could have got to (best case): from the start station at game
+  // start, one hiding period before the seekers were released, within the cutoff.
+  const cutoffMin = setup.cutoffMin ?? REVIEW_CUTOFF_MIN[game.gameSize]
+  const reach = useMemo(() => {
+    if (!net || net === 'none' || setup.startAt === undefined || !setup.startStation) return null
+    const s = STATIONS.find((x) => x.id === setup.startStation)
+    if (!s) return null
+    const leave = setup.startAt - SIZE_PARAMS[game.gameSize].hidingPeriodMin * 60_000
+    const { tt, sec } = timetables(net)(leave)
+    return tt ? { leave, ids: hiderReach(tt, { lat: s.lat, lon: s.lon }, sec, cutoffMin) } : null
+  }, [net, setup.startAt, setup.startStation, game.gameSize, cutoffMin])
   const standIn = useMemo(() => {
     if (!net || net === 'none' || !questions.length) return null
     const { date } = pacificTime(questions[0].createdAt)
@@ -460,7 +471,6 @@ function RoundView({
     onSaved(setup)
     setSaveMsg(ok ? 'Saved for everyone.' : round.remote ? "Saved on this phone; couldn't reach the server." : 'Saved on this phone.')
   }
-  const cutoffDefault = REVIEW_CUTOFF_MIN[game.gameSize]
   const stationOptions = useMemo(() => [...base].sort((a, b) => a.name.localeCompare(b.name)), [base])
 
   return (
@@ -562,6 +572,7 @@ function RoundView({
                     <GroupRow
                       key={`g-${r.group[0].i}`}
                       group={r.group}
+                      reach={reach?.ids}
                       on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.group[r.group.length - 1].ev.at)}
                     />
@@ -575,6 +586,7 @@ function RoundView({
                       curse={r.ev.kind === 'question' ? cursed.get(r.ev.record.id) : undefined}
                       endgame={r.ev.kind === 'question' && setup.endgameStartAt !== undefined && r.ev.record.createdAt >= setup.endgameStartAt}
                       randomized={r.ev.kind === 'question' && randomized.has(r.ev.record.id)}
+                      reachable={r.ev.kind === 'out' && !!reach?.ids.has(r.ev.stationId)}
                       units={game.units}
                       on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t}
                       onPick={() => setT(r.ev.at)}
@@ -608,10 +620,15 @@ function RoundView({
                 <input
                   type="number"
                   min={1}
-                  value={setup.cutoffMin ?? cutoffDefault}
+                  value={cutoffMin}
                   onChange={(e) => edit({ cutoffMin: e.target.value ? Number(e.target.value) : undefined })}
                 />
               </div>
+              <p className="hint">
+                {reach
+                  ? `Best case for the hider (3 m/s run in a straight line, instant transfers within 200 m, no wait to board), leaving at ${clock(reach.leave)}: ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min. Hand cross-outs of these are tagged "hider could reach it".`
+                  : 'Set seekers released and the start station to check hand cross-outs against where the hider could have got to.'}
+              </p>
               <div className="row">
                 <label>Endgame started</label>
                 <input type="datetime-local" value={toLocalInput(setup.endgameStartAt)} onChange={(e) => edit({ endgameStartAt: fromLocalInput(e.target.value) })} />
@@ -822,6 +839,7 @@ function TimelineRow({
   curse,
   endgame,
   randomized,
+  reachable,
   units,
   on,
   onPick,
@@ -831,6 +849,7 @@ function TimelineRow({
   curse?: ReviewCurse
   endgame?: boolean
   randomized?: boolean
+  reachable?: boolean
   units: 'imperial' | 'metric'
   on: boolean
   onPick: () => void
@@ -853,6 +872,7 @@ function TimelineRow({
       <div className="qreward">
         {ev.before === ev.left ? `${ev.left} left` : `${ev.before} → ${ev.left} left`}
         {ev.keptHider === false && <span className="tag veto">ruled out hider's station</span>}
+        {reachable && <span className="tag veto">hider could reach it</span>}
       </div>
       {travel && (
         <div className="hint">
@@ -869,7 +889,9 @@ function TimelineRow({
   )
 }
 
-function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPick: () => void }) {
+function GroupRow({ group, reach, on, onPick }: { group: EventRow[]; reach?: Set<string>; on: boolean; onPick: () => void }) {
+  const reachable = (g: EventRow) => g.ev.kind === 'out' && !!reach?.has(g.ev.stationId)
+  const over = group.filter(reachable).length
   const a = group[0].ev
   const z = group[group.length - 1].ev
   const verb = a.kind === 'out' ? 'Crossed out' : 'Put back'
@@ -887,6 +909,7 @@ function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPic
           <div className="qreward">
             {a.before} → {z.left} left
             {group.some((g) => g.ev.keptHider === false) && <span className="tag veto">ruled out hider's station</span>}
+            {over > 0 && <span className="tag veto">hider could reach {over}</span>}
           </div>
         </summary>
         <ul>
@@ -894,6 +917,7 @@ function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPic
             <li key={g.i}>
               {g.ev.kind !== 'question' && (NAME.get(g.ev.stationId) ?? g.ev.stationId)}
               {g.ev.keptHider === false && <span className="tag veto">hider's station</span>}
+              {reachable(g) && <span className="tag veto">hider could reach it</span>}
             </li>
           ))}
         </ul>
