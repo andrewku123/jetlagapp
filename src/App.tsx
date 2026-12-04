@@ -11,7 +11,8 @@ import { SYSTEM_COLORS, SYSTEM_ORDER, linesExcludedOn } from './lib/style'
 import { ELIGIBLE_HEADWAY_MIN } from './data/questionSets'
 import { castCurse, curseMultiplier, defaultHidingRadiusMi, hidingRadiusMi as effectiveRadiusMi, NO_CURSES } from './lib/hidingZone'
 import { formatDistance } from './lib/geo'
-import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, curseUnmarkBlocked } from './data/questions'
+import { sortAlongLine } from './lib/lineOrder'
+import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, curseUnmarkBlocked, ENDGAME_TAG_ONLY_KINDS } from './data/questions'
 import { POI_CATEGORIES, POI_BY_CATEGORY } from './lib/poi'
 import type { RenderPoi } from './lib/poi'
 import type { AnswerOutcome } from './lib/answerSplit'
@@ -80,7 +81,10 @@ function groupByAgencyLine(list: Station[]): AgencyGroup[] {
         .sort((a, b) => a.localeCompare(b))
         .map((line) => ({
           line,
-          stations: byLine.get(line)!.slice().sort((a, b) => a.name.localeCompare(b.name)),
+          stations:
+            line === '—'
+              ? byLine.get(line)!.slice().sort((a, b) => a.name.localeCompare(b.name))
+              : sortAlongLine(line, byLine.get(line)!),
         }))
       return { agency, count: unique.size, lines }
     })
@@ -89,6 +93,8 @@ function groupByAgencyLine(list: Station[]): AgencyGroup[] {
 export default function App() {
   const [game, setGame] = useState<GameState>(() => loadGame())
   const [lastClick, setLastClick] = useState<LatLng | null>(null)
+  // bumped by Reset: remounts the Ask form (clearing its draft) and refits the map
+  const [resetCount, setResetCount] = useState(0)
   const [tab, setTab] = useState<Tab>('ask')
   const [showEliminated, setShowEliminated] = useState(true)
   const [satellite, setSatellite] = useState(false)
@@ -97,7 +103,8 @@ export default function App() {
   // collapse behind a ⚙ button so the topbar stays one compact row
   const [settingsOpen, setSettingsOpen] = useState(false)
   const [sheetOpen, setSheetOpen] = useState(false)
-  const [suspectSort, setSuspectSort] = useState<'name' | 'agency'>('name')
+  const [resetAsk, setResetAsk] = useState(false)
+  const [suspectSort, setSuspectSort] = useState<'name' | 'agency'>('agency')
   const [suspectQuery, setSuspectQuery] = useState('')
   const [shareCode, setShareCode] = useState('')
   const [shareMsg, setShareMsg] = useState<string | null>(null)
@@ -175,19 +182,25 @@ export default function App() {
   }, [base, game.questions, game.manualEliminated, endgameStation, game.gameSize])
 
   // Answer-split preview from the Ask form: while one answer is picked, the map
-  // shows the board as if the hider had given it (Ask tab only, not in endgame).
+  // shows the board as if the hider had given it (Ask tab only). In endgame the
+  // board stays on the locked station and the answer shades its hiding zone.
+  const endgameRecords = useMemo(
+    () => game.questions.filter((q) => q.endgame && q.active && !q.vetoed && q.eliminates),
+    [game.questions],
+  )
   const [outcomeKey, setOutcomeKey] = useState<string | null>(null)
   const [outcome, setOutcome] = useState<AnswerOutcome | null>(null)
-  const preview = tab === 'ask' && !endgameStation ? outcome : null
+  const preview = tab === 'ask' ? outcome : null
   const mapBoard = useMemo(() => {
     if (!preview) return { remaining, eliminated, records: game.questions }
+    if (endgameStation) return { remaining, eliminated, records: [preview.record, ...game.questions] }
     const keepIds = new Set(preview.keep.map((s) => s.id))
     return {
       remaining: preview.keep,
       eliminated: base.filter((s) => !keepIds.has(s.id)),
       records: [preview.record, ...game.questions],
     }
-  }, [preview, remaining, eliminated, base, game.questions])
+  }, [preview, remaining, eliminated, base, game.questions, endgameStation])
 
   const lines = useMemo(() => {
     const excluded = linesExcludedOn(game.dayType)
@@ -345,15 +358,22 @@ export default function App() {
     const drop = new Set(ids)
     setManual(game.manualEliminated.filter((id) => !drop.has(id)))
   }
-  // Rounds are played back to back, so starting a new one saves the old one for
-  // the postgame review before clearing it.
+  // Rounds are played back to back, so Reset asks whether the old one is kept for
+  // the postgame review (a real round) or thrown away (testing during hiding time).
   function resetGame() {
-    const empty = isEmptyBoard(game)
-    if (!confirm(empty ? 'Clear all questions, eliminations and notes?' : 'Start a new round? This one is saved for review.')) return
-    if (!empty) {
+    if (isEmptyBoard(game)) finishReset(false)
+    else setResetAsk(true)
+  }
+  function finishReset(save: boolean) {
+    setResetAsk(false)
+    if (save) {
       saveRound(game)
       void flushUploads()
     }
+    setOutcomeKey(null)
+    setOutcome(null)
+    setLastClick(null)
+    setResetCount((n) => n + 1)
     setGame({ ...emptyGame })
   }
 
@@ -531,7 +551,11 @@ export default function App() {
             onToggleStar={toggleStar}
             onToggleEliminate={toggleManual}
             records={mapBoard.records}
-            preview={preview ? { key: preview.key, label: preview.label, left: preview.keep.length } : null}
+            preview={
+              preview
+                ? { key: preview.key, label: preview.label, left: preview.keep.length, zoneLeft: preview.zoneLeft }
+                : null
+            }
             onClearPreview={() => setOutcomeKey(null)}
             pickedPoints={pickedPoints}
             annotations={game.annotations}
@@ -542,6 +566,7 @@ export default function App() {
             onClearAnnotations={clearAnnotations}
             endgameStation={endgameStation}
             hidingRadiusMi={hidingRadiusMi}
+            viewResetKey={resetCount}
             stripes={stripes}
             focusTarget={focusTarget}
             poiFocus={poiFocus}
@@ -583,8 +608,9 @@ export default function App() {
               current question selection and its params survive a tab switch —
               e.g. leaving "Measuring — Zoo" for POI and back keeps it selected. */}
           <div className="panel" style={tab === 'ask' ? undefined : { display: 'none' }}>
-            <p className="hint">Paste coordinates (lat, lon) for each seeker location — most accurate. Clicking the map drops a point you can fall back on.</p>
+            <p className="hint">Tap 📍 Use my location to fill each seeker location from your phone’s GPS, or paste coordinates (lat, lon). Clicking the map drops a point you can fall back on.</p>
             <QuestionForm
+              key={resetCount}
               lastClick={lastClick}
               units={game.units}
               lines={lines}
@@ -595,6 +621,8 @@ export default function App() {
               onPreview={setLastClick}
               askGroupCounts={askGroupCounts}
               endgameActive={game.endgame != null}
+              endgameStation={endgameStation}
+              endgameRecords={endgameRecords}
               gameSize={game.gameSize}
               dayType={game.dayType}
               remaining={remaining}
@@ -650,11 +678,15 @@ export default function App() {
                       {q.eliminates && !q.vetoed && (
                         <button onClick={() => toggleActive(q.id)}>{q.active ? 'Disable' : 'Enable'}</button>
                       )}
-                      {q.eliminates && (
+                      {(q.eliminates || ENDGAME_TAG_ONLY_KINDS.has(q.kind)) && (
                         <button
                           className={q.endgame ? 'on' : ''}
                           onClick={() => toggleEndgame(q.id)}
-                          title="Endgame questions still eliminate map-wide (except sea level, a note until unmarked), but their shading is clipped to the hiding zone."
+                          title={
+                            q.eliminates
+                              ? 'Endgame questions still eliminate map-wide (except sea level, a note until unmarked), but their shading is clipped to the hiding zone.'
+                              : "Tags it as asked in the endgame. This question doesn't eliminate, so this only labels the history."
+                          }
                         >
                           {q.endgame ? 'Unmark endgame' : 'Mark endgame'}
                         </button>
@@ -694,7 +726,7 @@ export default function App() {
                   onChange={(e) => setSuspectSort(e.target.value as 'name' | 'agency')}
                 >
                   <option value="name">by name</option>
-                  <option value="agency">by agency → line</option>
+                  <option value="agency">by line (route order)</option>
                 </select>
               </div>
               <div className="searchbar">
@@ -954,6 +986,20 @@ export default function App() {
           )}
         </aside>
       </div>
+      {resetAsk && (
+        <div className="reset-ask" role="dialog" aria-modal="true" onClick={() => setResetAsk(false)}>
+          <div className="reset-ask-box" onClick={(e) => e.stopPropagation()}>
+            <p>
+              <strong>Save this round for review?</strong>
+            </p>
+            <button className="primary" onClick={() => finishReset(true)}>
+              Save and reset
+            </button>
+            <button onClick={() => finishReset(false)}>Don't save, just reset</button>
+            <button onClick={() => setResetAsk(false)}>Cancel</button>
+          </div>
+        </div>
+      )}
     </div>
   )
 }

@@ -457,6 +457,7 @@ function RoundView({
       <div className="body">
         <div className="mapwrap">
           <MapView
+            viewResetKey={0}
             remaining={remaining}
             eliminated={eliminated}
             showEliminated

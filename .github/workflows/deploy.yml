@@ -5,9 +5,11 @@ on:
     branches: [main, master]
   workflow_dispatch:
 
-# contents: write so the built site can be published to the gh-pages branch.
+# contents: write so the built site can be published to the gh-pages branch;
+# pages: write so a failed Pages build can be re-requested.
 permissions:
   contents: write
+  pages: write
 
 # Production deploys get their own group. GitHub keeps only one *pending* run
 # per concurrency group and cancels the older one when another queues, so
@@ -56,3 +58,13 @@ jobs:
           # keep PR-preview folders (and other non-root files) intact when the
           # production site is republished.
           clean: false
+      # Pages builds gh-pages on its own and nothing retries a failed build, so
+      # a merge isn't deployed until the live version.json shows this build.
+      # Holding the job until then also keeps the next main deploy queued
+      # behind it.
+      - name: Wait for the live site to serve this build
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          VERSION_URL: https://${{ github.repository_owner }}.github.io/${{ github.event.repository.name }}/version.json
+          EXPECT_FILE: dist/version.json
+        run: node scripts/ensure_pages_live.mjs

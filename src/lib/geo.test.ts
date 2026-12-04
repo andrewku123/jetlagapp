@@ -3,6 +3,7 @@ import {
   haversineMiles,
   formatMiles,
   formatDistance,
+  formatDistanceBound,
   formatElevation,
   bisectorEndpoints,
   bisectorPolyline,
@@ -199,3 +200,14 @@ function pointInPolygon(p: { lat: number; lon: number }, poly: { lat: number; lo
   }
   return inside
 }
+
+describe('formatDistanceBound', () => {
+  it('rounds down / up at 2 dp so a short move never prints like its minimum', () => {
+    expect(formatDistanceBound(0.497, 'imperial', 'floor')).toBe('0.49 mi')
+    expect(formatDistanceBound(0.5, 'imperial', 'ceil')).toBe('0.50 mi')
+    expect(formatDistanceBound(0.07, 'imperial', 'ceil')).toBe('0.07 mi')
+    expect(formatDistanceBound(0.29, 'imperial', 'floor')).toBe('0.29 mi')
+    expect(formatDistanceBound(0.5, 'metric', 'ceil')).toBe('0.81 km')
+    expect(formatDistanceBound(0.4999, 'metric', 'floor')).toBe('0.80 km')
+  })
+})
