@@ -521,6 +521,8 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .review-step button { flex: none; }
 .review-now { flex: 1; min-width: 0; font-size: 13px; }
 .review-train { margin-left: 22px; font-size: 12px; opacity: 0.85; }
+.review-asked { display: flex; align-items: center; gap: 6px; margin-left: 22px; font-size: 12px; opacity: 0.85; }
+.review-asked input { width: auto; padding: 2px 4px; }
 .review-timeline li { cursor: pointer; }
 .review-timeline li.review-on { outline: 1px solid var(--accent); }
 .review-time { color: var(--muted); font-variant-numeric: tabular-nums; }

@@ -1,6 +1,7 @@
 import type { GameState, QuestionRecord, Station } from '../types'
 import { applyFilters } from './elimination'
 import { defaultHidingRadiusMi } from './hidingZone'
+import { ANSWER_WINDOW_MIN, SIZE_PARAMS, type GameSize } from '../data/questionSets'
 
 export const REVIEW_CUTOFF_MIN = { small: 35, medium: 65, large: 270 } as const
 
@@ -90,4 +91,20 @@ export function buildTimeline(
     if (now) prev = now
   }
   return events
+}
+
+// When each question was asked. The game only logs when the answer came in, so
+// unless the review or the record says otherwise, assume one answer window
+// earlier (5 min; photos 10 min, or 20 in a large game), never before the
+// previous question's ask.
+export function askTimes(questions: QuestionRecord[], size: GameSize, edited: Record<string, number> = {}): Map<string, number> {
+  const out = new Map<string, number>()
+  let prev = -Infinity
+  for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
+    const windowMin = q.kind === 'photo' ? SIZE_PARAMS[size].photoAnswerWindowMin : ANSWER_WINDOW_MIN
+    const at = edited[q.id] ?? q.askedAt ?? Math.max(prev, q.createdAt - windowMin * 60_000)
+    out.set(q.id, at)
+    prev = at
+  }
+  return out
 }

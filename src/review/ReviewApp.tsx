@@ -23,7 +23,7 @@ import {
   type ReviewRound,
   type ReviewSetup,
 } from '../lib/reviewRounds'
-import { asActive, buildTimeline, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
+import { asActive, askTimes, buildTimeline, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
 import { arrivalAt, BOARD_BUFFER_S, dayTimetable, earliestArrivals, legsTo, pacificTime, quickestTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
 import { curseMinutes, curseOrigin, curseOver, fastestClear, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import type { LatLng, QuestionRecord, Station } from '../types'
@@ -31,10 +31,6 @@ import type { LatLng, QuestionRecord, Station } from '../types'
 const STATIONS = stationsData as Station[]
 const NAME = new Map(STATIONS.map((s) => [s.id, s.name]))
 const noop = () => {}
-
-// Where the seekers stood when they asked: every located question stores it.
-// Seekers leave once they've asked, without waiting for the answer.
-const askedAt = (q: QuestionRecord) => q.askedAt ?? q.createdAt
 
 function spotOf(q: QuestionRecord): LatLng | null {
   const lat = Number(q.params.fromLat ?? q.params.lat)
@@ -106,9 +102,12 @@ function travelBetweenQuestions(
   questions: QuestionRecord[],
   curses: ReviewCurse[],
   onTrain: Set<string>,
+  asked: Map<string, number>,
   endgameAt?: number,
   randomized: Set<string> = new Set(),
 ): Map<string, Travel> {
+  // Seekers leave once they've asked, without waiting for the answer.
+  const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
   const out = new Map<string, Travel>()
   const day = timetables(net)
   let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null
@@ -375,9 +374,10 @@ function RoundView({
   const curses = useMemo(() => setup.curses ?? [], [setup.curses])
   const onTrain = useMemo(() => new Set(setup.onTrain ?? []), [setup.onTrain])
   const randomized = useMemo(() => new Set(setup.randomized ?? []), [setup.randomized])
+  const askAt = useMemo(() => askTimes(game.questions, game.gameSize, setup.askedAt), [game.questions, game.gameSize, setup.askedAt])
   const travel = useMemo(
-    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, setup.endgameStartAt, randomized) : new Map<string, Travel>()),
-    [net, questions, curses, onTrain, setup.endgameStartAt, randomized],
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized],
   )
   const cursed = useMemo(() => cursedQuestions(questions, curses, setup.startAt), [questions, curses, setup.startAt])
   const trips = useMemo(
@@ -598,7 +598,7 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. This only changes the review, never the saved game.</p>
+              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). This only changes the review, never the saved game.</p>
               <ul className="qlist">
                 {game.questions.map((q, i) => {
                   const flags: string[] = []
@@ -652,6 +652,21 @@ function RoundView({
                           asked on a train
                         </label>
                       )}
+                      <label className="review-asked">
+                        asked
+                        <input
+                          type="time"
+                          value={toLocalInput(askAt.get(q.id)).slice(11)}
+                          onChange={(e) => {
+                            const next = { ...setup.askedAt }
+                            const at = e.target.value ? fromLocalInput(`${pacificTime(q.createdAt).date}T${e.target.value}`) : undefined
+                            if (at === undefined) delete next[q.id]
+                            else next[q.id] = at
+                            edit({ askedAt: next })
+                          }}
+                        />
+                        {setup.askedAt?.[q.id] === undefined && q.askedAt === undefined && <span className="hint">assumed</span>}
+                      </label>
                       {flags.map((f) => (
                         <span key={f} className="tag">
                           {f}
