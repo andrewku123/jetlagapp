@@ -727,10 +727,10 @@ function RoundView({
                   )
                 })}
               </ul>
-              <button className="primary" onClick={() => void save()}>
-                Save cleanup
+              <button className={`primary${saveMsg ? ' review-saved' : ''}`} disabled={!!saveMsg} onClick={() => void save()}>
+                {saveMsg === 'Saving…' ? 'Saving…' : saveMsg ? 'Saved ✓' : 'Save cleanup'}
               </button>
-              {saveMsg && <p className="hint">{saveMsg}</p>}
+              {saveMsg && saveMsg !== 'Saving…' && <p className="hint">{saveMsg}</p>}
             </div>
           )}
         </aside>
