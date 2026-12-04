@@ -32,6 +32,7 @@ describe('keepRg', () => {
     expect(keepRg('SF:N', 'SF:1')).toBe(true)
     expect(keepRg('SF:14', 'SF:2')).toBe(false)
     expect(keepRg('SC:Blue Line', 'SC:3')).toBe(true)
+    expect(keepRg('SC:Event-Orange', 'SC:4')).toBe(true)
     expect(keepRg('SC:22', 'SC:4')).toBe(false)
     expect(keepRg('CT:Local Weekday', 'CT:5')).toBe(true)
     expect(keepRg('SB:OAS', 'SB:6')).toBe(true)

@@ -20,7 +20,7 @@ export interface Env {
 // 511 RG route ids. BART comes from its own 30 s feed. Muni and VTA buses, owl buses and other operators are dropped.
 const RG_ROUTES: Record<string, Set<string> | 'all'> = {
   SF: new Set(['J', 'K', 'L', 'M', 'N', 'T', 'F', 'S']),
-  SC: new Set(['Blue Line', 'Green Line', 'Orange Line']),
+  SC: new Set(['Blue Line', 'Green Line', 'Orange Line', 'Event-Orange', 'Event-Green', 'Event-Special']), // event routes: Levi's Stadium service on the same track
   CT: 'all',
   SB: new Set(['OAS']), // Oakland Alameda Water Shuttle (511 lists it as not monitored)
 }
