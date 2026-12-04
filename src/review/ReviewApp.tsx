@@ -570,9 +570,9 @@ function RoundView({
     return tt ? { leave, ids: hiderReach(tt, from, sec, cutoffMin) } : null
   }, [net, live, setup.startAt, setup.startStation, setup.startSpot, game.gameSize, cutoffMin])
   const reachCount = reach ? base.filter((b) => reach.ids.has(b.id)).length : 0
-  const reachToggle = (text: string) =>
+  const reachToggle = (text: string, className = 'chk') =>
     reach && (
-      <label className="chk">
+      <label className={className}>
         <input type="checkbox" checked={showReach} onChange={(e) => setShowReach(e.target.checked)} />
         {text}
       </label>
@@ -738,7 +738,7 @@ function RoundView({
           </nav>
           {tab === 'timeline' && (
             <div className="panel">
-              {reachToggle(`Ring the ${reachCount} stations the hider could reach in ${cutoffMin} min`)}
+              {reachToggle(`Ring the ${reachCount} stations the hider could reach in ${cutoffMin} min`, 'chk reach-chk')}
               {standIn && (
                 <p className="hint">
                   This game day isn't in the saved timetable, so times use the published schedule for {standIn} (same
