@@ -300,10 +300,6 @@ export default function ReviewApp() {
           </select>
         </label>
       </header>
-      <p className="hint">
-        Only saved rounds show here. A round is saved when you Reset in the game and pick Save; save the last one of
-        the day with the button below. Imported files stay on this phone and are never shared.
-      </p>
       <div className="review-actions">
         <button onClick={saveLastRound} disabled={liveEmpty}>
           Save last round
