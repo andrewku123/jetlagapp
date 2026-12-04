@@ -76,9 +76,19 @@ function val(key: string, id: string, f: () => number | string | null): number |
   return m.get(id)!
 }
 
+// The question as the app would log it, without its answer: `yes` is the answer
+// of stations whose side is true, `no` of those whose side is false.
+export interface AltQuestion {
+  kind: QuestionKind
+  params: Record<string, unknown>
+  yes: string
+  no: string
+}
+
 interface Template {
   label: string
   side: (s: Station) => boolean | string | number
+  q: AltQuestion
 }
 
 // A place a move could be made from: a station, a point a short walk from one,
@@ -99,40 +109,51 @@ export const TRACK_STEP_MI = 0.5 // spacing of points on the track between stati
 // questions that depend on where you stand (radar, city, places, borders).
 function templates(c: Spot): Template[] {
   const at = c.at
-  const out: Template[] = RADAR_OPTIONS.map((r) => ({ label: `Radar ${r} mi`, side: (s) => haversineMiles(s, at) <= r }))
-  const same = (label: string, key: string, f: (p: LatLng) => number | string | null) => {
+  const fromHere = { fromLat: at.lat, fromLon: at.lon }
+  const out: Template[] = RADAR_OPTIONS.map((r) => ({
+    label: `Radar ${r} mi`,
+    side: (s) => haversineMiles(s, at) <= r,
+    q: { kind: 'radar', params: { lat: at.lat, lon: at.lon, radiusMiles: r }, yes: 'yes', no: 'no' },
+  }))
+  const same = (label: string, key: string, f: (p: LatLng) => number | string | null, kind: QuestionKind, params: (mine: number | string) => Record<string, unknown> = (v) => ({ value: v })) => {
     const mine = val(key, c.key, () => f(at))
-    if (mine != null) out.push({ label, side: (s) => val(key, s.id, () => f(s)) === mine })
+    if (mine != null)
+      out.push({ label, side: (s) => val(key, s.id, () => f(s)) === mine, q: { kind, params: { ...fromHere, ...params(mine) }, yes: 'yes', no: 'no' } })
   }
-  const closer = (label: string, key: string, f: (p: LatLng) => number | null) => {
+  const closer = (label: string, key: string, f: (p: LatLng) => number | null, kind: QuestionKind, params: (mine: number) => Record<string, unknown> = () => ({})) => {
     const mine = val(key, c.key, () => f(at)) as number | null
     if (mine != null && Number.isFinite(mine))
-      out.push({ label, side: (s) => {
-        const v = val(key, s.id, () => f(s)) as number | null
-        return v == null || !Number.isFinite(v) ? 'unknown' : v <= mine
-      } })
+      out.push({
+        label,
+        side: (s) => {
+          const v = val(key, s.id, () => f(s)) as number | null
+          return v == null || !Number.isFinite(v) ? 'unknown' : v <= mine
+        },
+        q: { kind, params: { ...fromHere, ...params(mine) }, yes: 'closer', no: 'further' },
+      })
   }
   const st = c.station
   if (st) {
     const of = (f: (s: Station) => number | string | null) => (p: LatLng) => f(p as Station)
-    same('Matching county', 'county', of((s) => s.county))
-    same('Matching airport', 'airport', of((s) => s.nearestAirport))
-    same("Matching station's name length", 'namelen', of((s) => s.nameLength))
-    for (const line of st.lines) out.push({ label: `Matching line (${line})`, side: (s) => s.lines.includes(line) })
-    closer('Measuring airport', 'airportMi', of((s) => Math.min(...Object.values(s.airportDist)) / 1609.344) as (p: LatLng) => number | null)
-    closer('Measuring sea level', 'elev', of((s) => s.elevation) as (p: LatLng) => number | null)
+    same('Matching county', 'county', of((s) => s.county), 'match-county')
+    same('Matching airport', 'airport', of((s) => s.nearestAirport), 'match-airport')
+    same("Matching station's name length", 'namelen', of((s) => s.nameLength), 'match-namelength')
+    for (const line of st.lines)
+      out.push({ label: `Matching line (${line})`, side: (s) => s.lines.includes(line), q: { kind: 'match-line', params: { value: line }, yes: 'yes', no: 'no' } })
+    closer('Measuring airport', 'airportMi', of((s) => Math.min(...Object.values(s.airportDist)) / 1609.344) as (p: LatLng) => number | null, 'measure-airport')
+    closer('Measuring sea level', 'elev', of((s) => s.elevation) as (p: LatLng) => number | null, 'measure-sealevel', (v) => ({ value: v }))
   }
-  same('Matching city', 'city', (p) => cityAt(p))
+  same('Matching city', 'city', (p) => cityAt(p), 'match-city')
   for (const cat of QUESTION_POI_CATEGORIES) {
     const name = poiCategoryLabel(cat).toLowerCase()
     same(`Matching ${name}`, `poi:${cat}`, (p) => {
       const n = nearestPoi(p, cat)
       return n ? poiKey(n) : null
-    })
-    closer(`Measuring ${name}`, `poiMi:${cat}`, (p) => nearestPoiMiles(p, cat))
+    }, 'match-poi', () => ({ poiCat: cat }))
+    closer(`Measuring ${name}`, `poiMi:${cat}`, (p) => nearestPoiMiles(p, cat), 'measure-poi', () => ({ poiCat: cat }))
   }
   for (const f of AVAILABLE_MEASURE_FEATURE_KEYS)
-    closer(`Measuring ${MEASURE_FEATURE_LABELS[f].toLowerCase()}`, `feat:${f}`, (p) => distanceToFeatureMiles(p, f))
+    closer(`Measuring ${MEASURE_FEATURE_LABELS[f].toLowerCase()}`, `feat:${f}`, (p) => distanceToFeatureMiles(p, f), 'measure-feature', () => ({ feature: f }))
   return out
 }
 
@@ -142,7 +163,11 @@ function thermometer(from: LatLng, c: Spot): Template | null {
   const d = haversineMiles(from, c.at)
   const size = [...THERMOMETER_OPTIONS].reverse().find((o) => d >= o)
   if (size === undefined) return null
-  return { label: `Thermometer ${size} mi`, side: (s) => haversineMiles(s, c.at) < haversineMiles(s, from) }
+  return {
+    label: `Thermometer ${size} mi`,
+    side: (s) => haversineMiles(s, c.at) < haversineMiles(s, from),
+    q: { kind: 'thermometer', params: { fromLat: from.lat, fromLon: from.lon, toLat: c.at.lat, toLon: c.at.lon, distanceMiles: size }, yes: 'hotter', no: 'colder' },
+  }
 }
 
 const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
@@ -250,8 +275,9 @@ export interface MoveRank {
 // One move's score, broken down: 12 min per bit − trip − pace × average miles left.
 export interface MoveOption {
   label: string
-  where?: string // where the candidate is asked; none for the move they made
+  where?: string // where the candidate is asked (a thermometer's end); none for the move they made
   at?: LatLng
+  question?: AltQuestion
   minutes: number
   bits: number
   expectLeft: number // stations left on average once answered
@@ -271,10 +297,11 @@ export function expectedLeft(sides: ArrayLike<number | string | boolean>): numbe
   return sq / n
 }
 
-function option(label: string, spot: Spot | undefined, minutes: number, believed: Station[], sides: (number | string | boolean)[], away: number): MoveOption {
+function option(label: string, spot: Spot | undefined, minutes: number, believed: Station[], sides: (number | string | boolean)[], away: number, question?: AltQuestion): MoveOption {
   const bits = bitsOf(sides)
   return {
     label,
+    question,
     where: spot?.where,
     at: spot?.at,
     minutes,
@@ -337,6 +364,6 @@ export function rankMove(
     pace,
     left: believed.length,
     mine,
-    top: best.t && best.c && better > 0 ? option(best.t.label, best.c, best.c.minutes, believed, believed.map(best.t.side), best.away) : mine,
+    top: best.t && best.c && better > 0 ? option(best.t.label, best.c, best.c.minutes, believed, believed.map(best.t.side), best.away, best.t.q) : mine,
   }
 }

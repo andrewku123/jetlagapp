@@ -764,7 +764,13 @@ function RoundView({
     }
     const keep = base.filter((s) => sides[s.id] === side)
     const ids = new Set(keep.map((s) => s.id))
-    return { q: curQ, rank: r, remaining: keep, eliminated: base.filter((s) => !ids.has(s.id)), at: r.top.at }
+    const tq = r.top.question
+    const answer = side === true ? tq?.yes : side === false ? tq?.no : undefined
+    const record: QuestionRecord | null =
+      tq && answer
+        ? { id: `top-move:${curQ.id}`, kind: tq.kind, createdAt: curQ.createdAt, params: { ...tq.params, answer }, eliminates: true, active: true }
+        : null
+    return { q: curQ, rank: r, remaining: keep, eliminated: base.filter((s) => !ids.has(s.id)), at: r.top.at, record }
   }, [curQ, altFor, ranks, base, setup.hiderStation])
   const pickedPoints = useMemo(() => {
     const pts: { label: string; point: LatLng; color: string }[] = []
@@ -824,7 +830,7 @@ function RoundView({
             onPickLocation={noop}
             onToggleStar={noop}
             onToggleEliminate={noop}
-            records={alt ? records.filter((q) => q.id !== alt.q.id) : records}
+            records={alt ? [...records.filter((q) => q.id !== alt.q.id), ...(alt.record ? [alt.record] : [])] : records}
             preview={null}
             onClearPreview={noop}
             pickedPoints={pickedPoints}
@@ -1393,13 +1399,15 @@ function MoveCompare({ rank, text, from, showAlt, onShowAlt }: { rank: MoveRank;
         <div className="hint">No other move scored more than half a minute better.</div>
       ) : (
         <div className="review-compare-btns">
-          <button type="button" className={showAlt ? '' : 'on'} onClick={() => onShowAlt?.(false)}>
-            Map: your move
-          </button>
-          <button type="button" className={showAlt ? 'on' : ''} onClick={() => onShowAlt?.(true)}>
-            Map: top move
-          </button>
-          {showAlt && <div className="hint">Shows what the hider's answer would have left (the larger side if the hider's station isn't set).</div>}
+          <div className="seg">
+            <button type="button" className={showAlt ? '' : 'on'} onClick={() => onShowAlt?.(false)}>
+              Map: your move
+            </button>
+            <button type="button" className={showAlt ? 'on' : ''} onClick={() => onShowAlt?.(true)}>
+              Map: top move
+            </button>
+          </div>
+          {showAlt && <div className="hint">Shows the top move's question and what the hider's answer would have left (the larger side if the hider's station isn't set).</div>}
         </div>
       )}
     </div>

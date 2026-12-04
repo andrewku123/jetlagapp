@@ -621,8 +621,7 @@ span.station-chip-name { padding: 6px 4px 6px 10px; font-size: 13px; }
 .review-compare table { width: 100%; border-collapse: collapse; }
 .review-compare th, .review-compare td { text-align: left; padding: 2px 6px 2px 0; vertical-align: top; }
 .review-compare tbody th { color: var(--muted, #9ca3af); font-weight: normal; white-space: nowrap; }
-.review-compare-btns { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 6px; }
-.review-compare-btns button.on { outline: 2px solid #7c3aed; }
+.review-compare-btns { margin-top: 6px; }
 .review-step button {
   flex: none; width: 76px; padding: 8px 0; border-radius: 8px; cursor: pointer;
   background: var(--panel2); color: var(--text); border: 1px solid var(--line); font-weight: 600;
