@@ -18,6 +18,7 @@ import {
   loadSavedRounds,
   mergeRounds,
   pendingUploads,
+  REVIEW_API_URL,
   saveRound,
   saveSetup,
   type ReviewRound,
@@ -26,6 +27,8 @@ import {
 import { asActive, askTimes, buildTimeline, scheduleMismatch, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
 import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, rideOnTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
 import { curseMinutes, curseOrigin, curseOver, fastestClear, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
+import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
+import { groupPassword } from '../lib/gate'
 import type { LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -82,18 +85,66 @@ function useNetwork(): NetworkFile | null | 'none' {
 
 // One timetable per game day, read on a stand-in day when the saved file
 // doesn't cover it.
-const dayCache = new WeakMap<NetworkFile, Map<string, DayTimetable | null>>()
-function timetables(net: NetworkFile) {
-  let days = dayCache.get(net)
-  if (!days) dayCache.set(net, (days = new Map()))
+// On the recorded day, the recorder's train times replace the published ones
+// wherever it caught the train.
+const dayCache = new WeakMap<object, Map<string, DayTimetable | null>>()
+function timetables(net: NetworkFile, live: LiveDay | null = null) {
+  let days = dayCache.get(live ?? net)
+  if (!days) dayCache.set(live ?? net, (days = new Map()))
   return (t: number) => {
     const { date, sec } = pacificTime(t)
     if (!days.has(date)) {
       const d = serviceDate(net, date)
-      days.set(date, d ? dayTimetable(net, d, STATIONS) : null)
+      const tt = d ? dayTimetable(net, d, STATIONS) : null
+      days.set(date, tt && live && live.date === date && d === date ? applyLive(tt, live).tt : tt)
     }
     return { tt: days.get(date) ?? null, sec }
   }
+}
+
+type LiveState = { status: 'loading' | 'none' | 'error' } | { status: 'ok'; day: LiveDay; matched: number; added: number }
+
+// Recorder polls from an hour and a quarter before the seekers' release (the
+// hider's head start) to 15 min after the last question or the find.
+function useLiveDay(net: NetworkFile | null | 'none', questions: QuestionRecord[], startAt?: number, foundAt?: number): LiveState {
+  const first = questions[0]?.createdAt
+  const last = Math.max(questions[questions.length - 1]?.createdAt ?? 0, foundAt ?? 0)
+  const from = Math.min(startAt ?? Infinity, first ?? Infinity) - 75 * 60_000
+  const to = last + 15 * 60_000
+  const [state, setState] = useState<LiveState>({ status: 'loading' })
+  useEffect(() => {
+    if (!net || net === 'none' || !Number.isFinite(from) || !last) {
+      setState({ status: 'none' })
+      return
+    }
+    const date = pacificTime(first ?? from).date
+    const password = groupPassword()
+    if (!REVIEW_API_URL || !password) {
+      setState({ status: 'none' })
+      return
+    }
+    let alive = true
+    setState({ status: 'loading' })
+    Promise.all([
+      fetch(`${import.meta.env.BASE_URL}transit/${ACTIVE_REGION_ID}-live-stops.json`).then((r) => (r.ok ? (r.json() as Promise<LiveStopMap>) : null)),
+      fetchLiveTrips(REVIEW_API_URL, ACTIVE_REGION_ID, date, from, to, password),
+    ])
+      .then(([stops, trips]) => {
+        if (!alive) return
+        if (!stops || !trips.length) return setState({ status: 'none' })
+        const day: LiveDay = { date, trips, stops }
+        const d = serviceDate(net, date)
+        const tt = d === date ? dayTimetable(net, date, STATIONS) : null
+        if (!tt) return setState({ status: 'none' })
+        const { matched, added } = applyLive(tt, day)
+        setState({ status: 'ok', day, matched, added })
+      })
+      .catch(() => alive && setState({ status: 'error' }))
+    return () => {
+      alive = false
+    }
+  }, [net, first, from, to, last])
+  return state
 }
 
 // Fastest transit time between consecutive question spots, against how long it
@@ -109,6 +160,7 @@ function travelBetweenQuestions(
   endgameAt?: number,
   randomized: Set<string> = new Set(),
   leftEarly: Set<string> = new Set(),
+  live: LiveDay | null = null,
 ): Map<string, Travel> {
   // Seekers move on once the previous answer is in (when it was logged), or as
   // soon as they asked if they left before the answer or asked from a train; the
@@ -116,7 +168,7 @@ function travelBetweenQuestions(
   const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
   const leftAt = (q: QuestionRecord) => (leftEarly.has(q.id) || onTrain.has(q.id) ? askedAt(q) : q.createdAt)
   const out = new Map<string, Travel>()
-  const day = timetables(net)
+  const day = timetables(net, live)
   let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
     const here = travelSpot(q, onTrain)
@@ -171,9 +223,15 @@ interface CurseTrips {
   hindsight: ClearTrip | null
 }
 
-function curseTrips(net: NetworkFile, curses: ReviewCurse[], questions: QuestionRecord[], onTrain: Set<string>): Map<string, CurseTrips> {
+function curseTrips(
+  net: NetworkFile,
+  curses: ReviewCurse[],
+  questions: QuestionRecord[],
+  onTrain: Set<string>,
+  live: LiveDay | null = null,
+): Map<string, CurseTrips> {
   const out = new Map<string, CurseTrips>()
-  const day = timetables(net)
+  const day = timetables(net, live)
   for (const c of curses) {
     if (!c.clearAt?.length && !c.hindsightAt?.length) continue
     const origin = curseOrigin(c, questions, STATIONS, (q) => travelSpot(q, onTrain)?.spot ?? null)
@@ -383,18 +441,20 @@ function RoundView({
   const questions = useMemo(() => countedQuestions(game, excluded), [game, excluded])
   const net = useNetwork()
   const curses = useMemo(() => setup.curses ?? [], [setup.curses])
+  const liveState = useLiveDay(net, game.questions, setup.startAt, setup.foundAt)
+  const live = liveState.status === 'ok' ? liveState.day : null
   const onTrain = useMemo(() => new Set(setup.onTrain ?? []), [setup.onTrain])
   const randomized = useMemo(() => new Set(setup.randomized ?? []), [setup.randomized])
   const leftEarly = useMemo(() => new Set(setup.leftEarly ?? []), [setup.leftEarly])
   const askAt = useMemo(() => askTimes(game.questions, game.gameSize, setup.askedAt), [game.questions, game.gameSize, setup.askedAt])
   const travel = useMemo(
-    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly) : new Map<string, Travel>()),
-    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly],
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, live) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, live],
   )
   const cursed = useMemo(() => cursedQuestions(questions, curses, setup.startAt), [questions, curses, setup.startAt])
   const trips = useMemo(
-    () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain) : new Map<string, CurseTrips>()),
-    [net, curses, questions],
+    () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain, live) : new Map<string, CurseTrips>()),
+    [net, curses, questions, onTrain, live],
   )
   const standIn = useMemo(() => {
     if (!net || net === 'none' || !questions.length) return null
@@ -559,6 +619,15 @@ function RoundView({
                   weekday).
                 </p>
               )}
+              <p className="hint">
+                {liveState.status === 'ok'
+                  ? `Train times: the recorder's real times for ${liveState.matched + liveState.added} trains this day (${liveState.added} not in the published schedule); the published timetable for any train it didn't catch.`
+                  : liveState.status === 'loading'
+                    ? 'Loading the recorder\'s real train times…'
+                    : liveState.status === 'error'
+                      ? "Couldn't reach the recorder, so train times are the published timetable."
+                      : 'The recorder has no train times for this round, so train times are the published timetable.'}
+              </p>
               {events.length === 0 && <p className="hint">Nothing was logged in this round.</p>}
               <ul className="qlist review-timeline">
                 {rows.map((r) =>
