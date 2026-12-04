@@ -605,13 +605,22 @@ function RoundView({
   const last = events[events.length - 1]?.at ?? round.savedAt
   const [t, setT] = useState(initial.t ?? last)
   useEffect(() => writeHash({ round: round.id, t: String(t), tab }), [round.id, t, tab])
-  const asked = useMemo(
-    () => events.filter((e): e is Extract<TimelineEvent, { kind: 'question' }> => e.kind === 'question'),
-    [events],
+  // Prev/Next stop at every timeline row that can change the count: each
+  // question and each run of hand cross-outs (or put-backs), not curses.
+  const steps = useMemo(
+    () =>
+      rows.flatMap((r): Step[] => {
+        if ('curse' in r) return []
+        if ('ev' in r) return [{ at: r.ev.at, before: r.ev.before, left: r.ev.left, ev: r.ev, count: 1 }]
+        const a = r.group[0].ev
+        const z = r.group[r.group.length - 1].ev
+        return [{ at: z.at, before: a.before, left: z.left, ev: a, count: r.group.length }]
+      }),
+    [rows],
   )
-  const step = asked.reduce((k, e, i) => (e.at <= t ? i : k), -1)
-  const cur = step >= 0 ? asked[step] : null
-  const go = (i: number) => setT(i < 0 ? first - 1 : asked[Math.min(i, asked.length - 1)].at)
+  const step = steps.reduce((k, e, i) => (e.at <= t ? i : k), -1)
+  const cur = step >= 0 ? steps[step] : null
+  const go = (i: number) => setT(i < 0 ? first - 1 : steps[Math.min(i, steps.length - 1)].at)
   const remaining = useMemo(() => remainingAt(base, game, questions, t), [base, game, questions, t])
   const eliminated = useMemo(() => {
     const keep = new Set(remaining.map((s) => s.id))
@@ -706,15 +715,19 @@ function RoundView({
               {cur ? (
                 <>
                   <span className="hint">
-                    Q{step + 1} of {asked.length} · {clock(cur.at)} · {cur.before === cur.left ? `${cur.left} left` : `${cur.before} → ${cur.left} left`}
+                    {step + 1} of {steps.length} · {clock(cur.at)} · {cur.before === cur.left ? `${cur.left} left` : `${cur.before} → ${cur.left} left`}
                   </span>
-                  <div>{describeRecord(cur.record, game.units)}</div>
+                  <div>
+                    {cur.ev.kind === 'question'
+                      ? describeRecord(cur.ev.record, game.units)
+                      : `${cur.ev.kind === 'out' ? 'Crossed out' : 'Put back'} ${cur.count > 1 ? `${cur.count} stations` : (NAME.get(cur.ev.stationId) ?? cur.ev.stationId)}`}
+                  </div>
                 </>
               ) : (
-                <span className="hint">{asked.length ? 'Start, before the first question' : 'No questions logged'}</span>
+                <span className="hint">{steps.length ? 'Start, before anything was logged' : 'Nothing logged'}</span>
               )}
             </div>
-            <button onClick={() => go(step + 1)} disabled={step >= asked.length - 1}>
+            <button onClick={() => go(step + 1)} disabled={step >= steps.length - 1}>
               Next ›
             </button>
           </div>
@@ -1065,6 +1078,7 @@ function StationSelect({ value, options, onChange }: { value?: string; options: 
 }
 
 type EventRow = { at: number; ev: TimelineEvent; i: number }
+type Step = { at: number; before: number; left: number; ev: TimelineEvent; count: number }
 type Row = EventRow | { at: number; curse: ReviewCurse } | { at: number; group: EventRow[] }
 
 function TimelineRow({
