@@ -555,8 +555,13 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
   background: none; border: 0; color: var(--text); padding: 0 0 8px; cursor: pointer; text-align: left;
 }
 .review-step { display: flex; align-items: center; gap: 8px; padding: 8px 12px; border-bottom: 1px solid var(--line); }
-.review-step button { flex: none; }
-.review-now { flex: 1; min-width: 0; font-size: 13px; }
+.review-step button {
+  flex: none; width: 76px; padding: 8px 0; border-radius: 8px; cursor: pointer;
+  background: var(--panel2); color: var(--text); border: 1px solid var(--line); font-weight: 600;
+}
+.review-step button:disabled { opacity: 0.4; cursor: default; }
+.review-now > div { line-height: 1.3; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.review-now { flex: 1; min-width: 0; font-size: 13px; min-height: 52px; display: flex; flex-direction: column; justify-content: center; }
 .review-train { margin-left: 22px; font-size: 12px; opacity: 0.85; }
 .review-asked { display: flex; align-items: center; gap: 6px; margin-left: 22px; font-size: 12px; opacity: 0.85; }
 .review-asked input { width: auto; padding: 2px 4px; }
