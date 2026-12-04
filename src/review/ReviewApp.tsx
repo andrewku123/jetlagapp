@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useMemo, useState } from 'react'
 import MapView from '../components/MapView'
+import QuestionForm from '../components/QuestionForm'
+import { askGroupCounts } from '../data/questions'
+import { linesExcludedOn } from '../lib/style'
 import { describeRecord } from '../lib/describe'
 import { emptyGame, loadGame, saveGame } from '../lib/storage'
 import { hidingRadiusMi } from '../lib/hidingZone'
@@ -29,7 +32,7 @@ import { arrivalAt, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificT
 import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
 import { groupPassword } from '../lib/gate'
-import type { LatLng, QuestionRecord, Station } from '../types'
+import type { GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
 const NAME = new Map(STATIONS.map((s) => [s.id, s.name]))
@@ -522,11 +525,11 @@ function RoundView({
   // in cleanup replace the saved ones (the saved game is never changed).
   const game = useMemo(() => {
     const fixed = setup.loggedAt ?? {}
-    const questions = round.game.questions
+    const questions = [...round.game.questions, ...(setup.added ?? [])]
       .map((q) => (fixed[q.id] === undefined ? q : { ...q, createdAt: fixed[q.id] }))
       .sort((a, b) => a.createdAt - b.createdAt)
     return { ...round.game, questions }
-  }, [round.game, setup.loggedAt])
+  }, [round.game, setup.loggedAt, setup.added])
   const [saveMsg, setSaveMsg] = useState('')
   const excluded = useMemo(() => new Set(setup.excluded ?? []), [setup.excluded])
   const base = useMemo(() => STATIONS.filter((s) => s.headwayMin[game.dayType] <= ELIGIBLE_HEADWAY_MIN), [game.dayType])
@@ -824,6 +827,13 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
+              <AddQuestion
+                game={game}
+                date={setup.gameDate ?? pacificTime(round.savedAt).date}
+                options={stationOptions}
+                remainingAt={(at) => remainingAt(base, game, questions, at)}
+                onAdd={(q) => edit({ added: [...(setup.added ?? []), q] })}
+              />
               <ul className="qlist">
                 {game.questions.map((q, i) => {
                   const flags: string[] = []
@@ -831,6 +841,8 @@ function RoundView({
                   const prev = game.questions[i - 1]
                   if (prev && prev.kind === q.kind && q.createdAt - prev.createdAt < 120_000 && JSON.stringify(prev.params) === JSON.stringify(q.params))
                     flags.push('possible duplicate')
+                  const added = setup.added?.some((a) => a.id === q.id)
+                  if (added) flags.push('added in review')
                   if (q.vetoed) flags.push('vetoed')
                   else if (!q.active) flags.push('disabled in game')
                   return (
@@ -906,7 +918,7 @@ function RoundView({
                           value={toLocalInput(q.createdAt).slice(11)}
                           onChange={(e) => {
                             const next = { ...setup.loggedAt }
-                            const orig = round.game.questions.find((o) => o.id === q.id)?.createdAt ?? q.createdAt
+                            const orig = [...round.game.questions, ...(setup.added ?? [])].find((o) => o.id === q.id)?.createdAt ?? q.createdAt
                             const at = e.target.value ? fromLocalInput(`${pacificTime(orig).date}T${e.target.value}`) : undefined
                             if (at === undefined || at === orig) delete next[q.id]
                             else next[q.id] = at
@@ -948,6 +960,11 @@ function RoundView({
                         </div>
                       )}
                       </div>
+                      {added && (
+                        <button type="button" className="review-remove-q" onClick={() => edit({ added: setup.added?.filter((a) => a.id !== q.id) })}>
+                          Remove
+                        </button>
+                      )}
                     </li>
                   )
                 })}
@@ -1187,6 +1204,86 @@ function PlaceList({ ids, options, onChange }: { ids: string[]; options: Station
         </span>
       ))}
       <StationSelect value={undefined} options={options.filter((s) => !ids.includes(s.id))} onChange={(v) => v && onChange([...ids, v])} />
+    </div>
+  )
+}
+
+// A question the seekers forgot to log, added after the game. It joins the
+// review like a logged one (its answer eliminates from its logged time) and is
+// kept in the review setup, never the saved game.
+function AddQuestion({
+  game,
+  date,
+  options,
+  remainingAt,
+  onAdd,
+}: {
+  game: GameState
+  date: string
+  options: Station[]
+  remainingAt: (at: number) => Station[]
+  onAdd: (q: QuestionRecord) => void
+}) {
+  const [open, setOpen] = useState(false)
+  const lastLogged = game.questions.reduce((m, q) => Math.max(m, q.createdAt), 0)
+  const startValue = lastLogged && pacificTime(lastLogged).date === date ? toLocalInput(lastLogged) : `${date}T12:00`
+  const [logged, setLogged] = useState(startValue)
+  const [from, setFrom] = useState<string>()
+  const [outcome, setOutcome] = useState<string | null>(null)
+  const at = logged ? fromLocalInput(logged) : undefined
+  const spot = from ? options.find((s) => s.id === from) : undefined
+  const counts = useMemo(() => askGroupCounts(game.questions.filter((q) => at === undefined || q.createdAt < at)), [game.questions, at])
+  const lines = useMemo(() => {
+    const off = linesExcludedOn(game.dayType)
+    return [...new Set(options.flatMap((s) => s.lines))].filter((l) => !off.includes(l)).sort((a, b) => a.localeCompare(b))
+  }, [options, game.dayType])
+  const remaining = useMemo(() => remainingAt(at ?? Infinity), [remainingAt, at])
+  if (!open)
+    return (
+      <button type="button" className="review-add-q" onClick={() => setOpen(true)}>
+        Add a question you forgot to log
+      </button>
+    )
+  return (
+    <div className="review-add-q-box">
+      <div className="qform review-times">
+        <div className="row">
+          <label>Logged</label>
+          <input type="datetime-local" value={logged} onChange={(e) => setLogged(e.target.value)} />
+        </div>
+        <div className="row">
+          <label>Asked from</label>
+          <StationSelect value={from} options={options} onChange={setFrom} />
+        </div>
+      </div>
+      <QuestionForm
+        lastClick={spot ? { lat: spot.lat, lon: spot.lon } : null}
+        lastClickLabel={spot ? `or use ${spot.name}` : 'or pick a station above'}
+        units={game.units}
+        lines={lines}
+        onSubmit={(r) => {
+          if (at === undefined) return alert('Set the logged date and time first.')
+          onAdd({ ...r, createdAt: at, zoneMi: hidingRadiusMi(game.gameSize) })
+          setOpen(false)
+          setLogged(startValue)
+          setFrom(undefined)
+        }}
+        onPreview={noop}
+        askGroupCounts={counts}
+        endgameActive={false}
+        endgameStation={null}
+        endgameRecords={[]}
+        gameSize={game.gameSize}
+        dayType={game.dayType}
+        remaining={remaining}
+        zoneMi={hidingRadiusMi(game.gameSize)}
+        outcomeKey={outcome}
+        onOutcomeKey={(k) => setOutcome(k)}
+        onOutcomePreview={noop}
+      />
+      <button type="button" className="review-add-q" onClick={() => setOpen(false)}>
+        Cancel
+      </button>
     </div>
   )
 }
