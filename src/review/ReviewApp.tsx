@@ -475,6 +475,7 @@ function RoundView({
         </div>
       </header>
       <div className="body">
+        {tab === 'timeline' && (
         <div className="mapwrap">
           <MapView
             viewResetKey={0}
@@ -511,7 +512,9 @@ function RoundView({
             readOnly
           />
         </div>
-        <aside className="sidebar review-side">
+        )}
+        <aside className={`sidebar review-side${tab === 'timeline' ? '' : ' review-full'}`}>
+          {tab === 'timeline' && (
           <div className="review-step">
             <button onClick={() => go(step - 1)} disabled={step < 0}>
               ‹ Prev
@@ -532,6 +535,7 @@ function RoundView({
               Next ›
             </button>
           </div>
+          )}
           <nav className="tabs">
             {(['timeline', 'setup', 'cleanup'] as Tab[]).map((k) => (
               <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
@@ -680,8 +684,9 @@ function RoundView({
                           asked on a train
                         </label>
                       )}
-                      <label className="review-asked">
-                        logged
+                      <div className="qform review-times">
+                      <div className="row">
+                        <label>Logged</label>
                         <input
                           type="time"
                           value={toLocalInput(q.createdAt).slice(11)}
@@ -695,9 +700,9 @@ function RoundView({
                           }}
                         />
                         {setup.loggedAt?.[q.id] !== undefined && <span className="hint">edited</span>}
-                      </label>
-                      <label className="review-asked">
-                        asked
+                      </div>
+                      <div className="row">
+                        <label>Asked</label>
                         <input
                           type="time"
                           value={toLocalInput(askAt.get(q.id)).slice(11)}
@@ -710,7 +715,8 @@ function RoundView({
                           }}
                         />
                         {setup.askedAt?.[q.id] === undefined && q.askedAt === undefined && <span className="hint">assumed</span>}
-                      </label>
+                      </div>
+                      </div>
                       {flags.map((f) => (
                         <span key={f} className="tag">
                           {f}
@@ -732,16 +738,70 @@ function RoundView({
   )
 }
 
+// Search box over a scrollable station list: type to narrow it, or scroll and tap.
 function StationSelect({ value, options, onChange }: { value?: string; options: Station[]; onChange: (v?: string) => void }) {
+  const [q, setQ] = useState('')
+  const [open, setOpen] = useState(false)
+  const picked = value ? options.find((s) => s.id === value) : undefined
+  const shown = useMemo(() => {
+    const words = q.toLowerCase().split(/\s+/).filter(Boolean)
+    if (!words.length) return options
+    const hay = (s: Station) => [s.name, ...s.aka, ...s.lines].join(' ').toLowerCase()
+    const first = q.toLowerCase().trim()
+    return options
+      .filter((s) => words.every((w) => hay(s).includes(w)))
+      .sort((a, b) => Number(!a.name.toLowerCase().startsWith(first)) - Number(!b.name.toLowerCase().startsWith(first)))
+  }, [q, options])
+  if (value && !open)
+    return (
+      <span className="station-chip">
+        <button className="station-chip-name" onClick={() => setOpen(true)}>
+          {picked?.name ?? value}
+        </button>
+        <button className="station-chip-x" aria-label="Clear" onClick={() => onChange(undefined)}>
+          ✕
+        </button>
+      </span>
+    )
   return (
-    <select value={value ?? ''} onChange={(e) => onChange(e.target.value || undefined)}>
-      <option value="">—</option>
-      {options.map((s) => (
-        <option key={s.id} value={s.id}>
-          {s.name}
-        </option>
-      ))}
-    </select>
+    <div className="station-pick">
+      <input
+        type="search"
+        placeholder="Search stations"
+        value={q}
+        autoFocus={open}
+        onFocus={() => setOpen(true)}
+        onChange={(e) => {
+          setQ(e.target.value)
+          setOpen(true)
+        }}
+      />
+      {open && (
+        <>
+          <ul className="station-list">
+            {shown.map((s) => (
+              <li key={s.id}>
+                <button
+                  className={s.id === value ? 'on' : ''}
+                  onClick={() => {
+                    onChange(s.id)
+                    setQ('')
+                    setOpen(false)
+                  }}
+                >
+                  {s.name}
+                  {s.lines.length > 0 && <span className="hint"> {s.lines.slice(0, 3).join(', ')}</span>}
+                </button>
+              </li>
+            ))}
+            {shown.length === 0 && <li className="hint">No station matches.</li>}
+          </ul>
+          <button className="station-done" onClick={() => (setQ(''), setOpen(false))}>
+            Cancel
+          </button>
+        </>
+      )}
+    </div>
   )
 }
 
@@ -891,6 +951,14 @@ function CurseEditor({
   defaultAt: number
   onChange: (next: ReviewCurse[]) => void
 }) {
+  const addBtn = (
+    <button
+      type="button"
+      onClick={() => onChange([...curses, { id: `curse-${Date.now().toString(36)}`, name: '', startAt: defaultAt, endAt: defaultAt + 15 * 60_000 }])}
+    >
+      Add curse
+    </button>
+  )
   const set = (id: string, patch: Partial<ReviewCurse>) => onChange(curses.map((c) => (c.id === id ? { ...c, ...patch } : c)))
   return (
     <div className="review-curses">
@@ -899,7 +967,7 @@ function CurseEditor({
         The window between cast and cleared is curse time: nothing in it is ranked. Places where it could be cleared are
         optional; with them, the trip is checked against the fastest one. Hindsight places are only a side note.
       </p>
-      {curses.map((c) => (
+      {curses.map((c, i) => (
         <div key={c.id} className="review-curse">
           <div className="row">
             <label>Curse</label>
@@ -926,19 +994,15 @@ function CurseEditor({
             <label>Hindsight places</label>
             <PlaceList ids={c.hindsightAt ?? []} options={options} onChange={(ids) => set(c.id, { hindsightAt: ids })} />
           </div>
-          <button type="button" onClick={() => onChange(curses.filter((x) => x.id !== c.id))}>
-            Remove curse
-          </button>
+          <div className="review-curse-actions">
+            <button type="button" onClick={() => onChange(curses.filter((x) => x.id !== c.id))}>
+              Remove curse
+            </button>
+            {i === curses.length - 1 && addBtn}
+          </div>
         </div>
       ))}
-      <button
-        type="button"
-        onClick={() =>
-          onChange([...curses, { id: `curse-${Date.now().toString(36)}`, name: '', startAt: defaultAt, endAt: defaultAt + 15 * 60_000 }])
-        }
-      >
-        Add curse
-      </button>
+      {curses.length === 0 && addBtn}
     </div>
   )
 }
