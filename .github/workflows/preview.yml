@@ -54,16 +54,3 @@ jobs:
           EXPECT_FILE: dist/version.json
           TIMEOUT_MIN: 20
         run: node scripts/ensure_pages_live.mjs
-      # TEMPORARY probe (reverted in the next commit): confirm GITHUB_TOKEN with
-      # pages: write may POST /pages/builds, the script's first rebuild path.
-      - name: Probe rebuild request
-        if: github.event.action != 'closed'
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          gh api -X POST repos/${{ github.repository }}/pages/builds -i | head -1
-          for i in $(seq 1 40); do
-            gh api repos/${{ github.repository }}/pages/builds/latest --jq '"\(.created_at) \(.commit[0:7]) \(.status)"'
-            gh api repos/${{ github.repository }}/pages/builds/latest --jq .status | grep -qx built && break
-            sleep 15
-          done
