@@ -123,6 +123,7 @@ export interface ReviewSetup {
   foundAt?: number
   excluded?: string[] // question ids unticked in cleanup
   onTrain?: string[] // question ids asked from a moving train
+  leftEarly?: string[] // question ids the seekers left without waiting for the answer: the next trip starts at the ask
   randomized?: string[] // question ids the hider randomized: not the seekers' choice, so not ranked
   askedAt?: Record<string, number> // question id -> ask time set in cleanup, unix ms
   loggedAt?: Record<string, number> // question id -> corrected log time set in cleanup, unix ms
