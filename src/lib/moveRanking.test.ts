@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bitsOf, expectedLeft, MINUTES_PER_BIT, MINUTES_PER_MILE, rankMove } from './moveRanking'
+import { bitsOf, expectedLeft, MINUTES_PER_BIT, MINUTES_PER_MILE, rankMove, REACH_MINUTES, type Spot } from './moveRanking'
 import type { QuestionRecord, Station } from '../types'
 
 const st = (id: string, lat: number): Station =>
@@ -23,7 +23,7 @@ describe('move ranking', () => {
     expect(wasted.bits).toBe(0)
     expect(wasted.rank).toBeGreaterThan(1)
     expect(wasted.lost).toBe(MINUTES_PER_BIT)
-    expect(wasted.top.station).toBe('s0')
+    expect(wasted.top.where).toBe(line[0].name)
     const good = rankMove(radar(12), 0, here, line, line, stay)!
     expect(good.rank).toBe(1)
     expect(good.lost).toBe(0)
@@ -36,7 +36,7 @@ describe('move ranking', () => {
   it('counts getting closer to the stations still possible', () => {
     const anywhere = new Map(line.map((s) => [s.id, 0]))
     const r = rankMove(radar(12), 0, here, line, line, anywhere)!
-    expect(r.top.station).not.toBe('s0')
+    expect(r.top.where).not.toBe(line[0].name)
     expect(r.lost).toBeGreaterThan(MINUTES_PER_MILE)
     expect(rankMove(radar(12), 0, line[3], line, line, anywhere)!.lost).toBeLessThan(r.lost)
   })
@@ -58,5 +58,16 @@ describe('move ranking', () => {
     expect(Object.keys(wasted.top.sides)).toHaveLength(line.length)
     const good = rankMove(radar(12), 0, here, line, line, stay)!
     expect(good.top).toBe(good.mine)
+  })
+
+  it('tries spots off the stations, thermometers to them, and only ones reachable in time', () => {
+    const mid = (minutes: number): Spot => ({ at: { lat: 37.975, lon: -122.27 }, minutes, where: 'mid', key: 'test-mid' })
+    const r = rankMove(radar(0.25, 30), 0, here, line, line, new Map(), MINUTES_PER_MILE, [mid(0)])!
+    expect(r.rank).toBeGreaterThan(1)
+    expect(r.top.where).toBe('mid')
+    const withThermo = rankMove(radar(0.25, 30), 0, here, line, line, new Map(), MINUTES_PER_MILE, [mid(0)], here)!
+    expect(withThermo.of).toBe(r.of + 1)
+    const late = rankMove(radar(0.25, 30), 0, here, line, line, new Map(), MINUTES_PER_MILE, [mid(REACH_MINUTES + 1)])!
+    expect(late.of).toBe(1)
   })
 })

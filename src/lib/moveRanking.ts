@@ -5,8 +5,8 @@ import { haversineMiles } from './geo'
 import { cityAt } from './cities'
 import { nearestPoi, nearestPoiMiles, poiKey, poiCategoryLabel, QUESTION_POI_CATEGORIES } from './poi'
 import { AVAILABLE_MEASURE_FEATURE_KEYS, distanceToFeatureMiles, MEASURE_FEATURE_LABELS } from './measureFeatures'
-import { arrivalAt, earliestArrivals, legsTo, walkSeconds, BOARD_BUFFER_S, type DayTimetable } from './transitNetwork'
-import { RADAR_OPTIONS } from '../data/questions'
+import { arrivalAt, earliestArrivals, legsTo, walkSeconds, BOARD_BUFFER_S, type Arrivals, type DayTimetable } from './transitNetwork'
+import { RADAR_OPTIONS, THERMOMETER_OPTIONS } from '../data/questions'
 
 // Postgame move ranking. A move is where the seekers went and the question they
 // asked there. Each is scored in minutes, on what the seekers believed when they
@@ -20,6 +20,7 @@ import { RADAR_OPTIONS } from '../data/questions'
 // they could have gone to instead.
 export const MINUTES_PER_BIT = 12
 export const MINUTES_PER_MILE = 6 // pace when the timetable can't give one
+export const REACH_MINUTES = 60 // alternatives: every spot reachable this soon after setting off, waits for trains included
 
 // Typical minutes per straight-line mile from `from`: the median over stations
 // more than 2 miles away of the fastest trip there.
@@ -66,13 +67,13 @@ export function recordSides(q: QuestionRecord, stations: Station[]): number[] | 
   })
 }
 
-// Per-station values the candidate questions compare, worked out once.
+// Per-spot values the candidate questions compare, worked out once.
 const memo = new Map<string, Map<string, number | string | null>>()
-function val(key: string, s: Station, f: () => number | string | null): number | string | null {
+function val(key: string, id: string, f: () => number | string | null): number | string | null {
   let m = memo.get(key)
   if (!m) memo.set(key, (m = new Map()))
-  if (!m.has(s.id)) m.set(s.id, f())
-  return m.get(s.id)!
+  if (!m.has(id)) m.set(id, f())
+  return m.get(id)!
 }
 
 interface Template {
@@ -80,38 +81,136 @@ interface Template {
   side: (s: Station) => boolean | string | number
 }
 
-// Every question the app can score, asked from station c.
-function templates(c: Station): Template[] {
-  const out: Template[] = RADAR_OPTIONS.map((r) => ({ label: `Radar ${r} mi`, side: (s) => haversineMiles(s, c) <= r }))
-  const same = (label: string, key: string, f: (s: Station) => number | string | null) => {
-    const mine = val(key, c, () => f(c))
-    if (mine != null) out.push({ label, side: (s) => val(key, s, () => f(s)) === mine })
+// A place a move could be made from: a station, a point a short walk from one,
+// or a point on the track as a train passes it, reached after `minutes`.
+export interface Spot {
+  at: LatLng
+  minutes: number
+  where: string
+  key: string // memo key: the station id, or a fixed id for the point
+  station?: Station
+}
+
+export const GRID_STEP_MI = 0.1
+export const GRID_RADIUS_MI = 0.25 // a short walk off the station
+export const TRACK_STEP_MI = 0.5 // spacing of points on the track between stations
+
+// Every question the app can score, asked from spot c. Off a station only the
+// questions that depend on where you stand (radar, city, places, borders).
+function templates(c: Spot): Template[] {
+  const at = c.at
+  const out: Template[] = RADAR_OPTIONS.map((r) => ({ label: `Radar ${r} mi`, side: (s) => haversineMiles(s, at) <= r }))
+  const same = (label: string, key: string, f: (p: LatLng) => number | string | null) => {
+    const mine = val(key, c.key, () => f(at))
+    if (mine != null) out.push({ label, side: (s) => val(key, s.id, () => f(s)) === mine })
   }
-  const closer = (label: string, key: string, f: (s: Station) => number | null) => {
-    const mine = val(key, c, () => f(c)) as number | null
+  const closer = (label: string, key: string, f: (p: LatLng) => number | null) => {
+    const mine = val(key, c.key, () => f(at)) as number | null
     if (mine != null && Number.isFinite(mine))
       out.push({ label, side: (s) => {
-        const v = val(key, s, () => f(s)) as number | null
+        const v = val(key, s.id, () => f(s)) as number | null
         return v == null || !Number.isFinite(v) ? 'unknown' : v <= mine
       } })
   }
-  same('Matching county', 'county', (s) => s.county)
-  same('Matching city', 'city', (s) => cityAt(s))
-  same('Matching airport', 'airport', (s) => s.nearestAirport)
-  same("Matching station's name length", 'namelen', (s) => s.nameLength)
-  for (const line of c.lines) out.push({ label: `Matching line (${line})`, side: (s) => s.lines.includes(line) })
-  closer('Measuring airport', 'airportMi', (s) => Math.min(...Object.values(s.airportDist)) / 1609.344)
-  closer('Measuring sea level', 'elev', (s) => s.elevation)
+  const st = c.station
+  if (st) {
+    const of = (f: (s: Station) => number | string | null) => (p: LatLng) => f(p as Station)
+    same('Matching county', 'county', of((s) => s.county))
+    same('Matching airport', 'airport', of((s) => s.nearestAirport))
+    same("Matching station's name length", 'namelen', of((s) => s.nameLength))
+    for (const line of st.lines) out.push({ label: `Matching line (${line})`, side: (s) => s.lines.includes(line) })
+    closer('Measuring airport', 'airportMi', of((s) => Math.min(...Object.values(s.airportDist)) / 1609.344) as (p: LatLng) => number | null)
+    closer('Measuring sea level', 'elev', of((s) => s.elevation) as (p: LatLng) => number | null)
+  }
+  same('Matching city', 'city', (p) => cityAt(p))
   for (const cat of QUESTION_POI_CATEGORIES) {
     const name = poiCategoryLabel(cat).toLowerCase()
-    same(`Matching ${name}`, `poi:${cat}`, (s) => {
-      const p = nearestPoi(s, cat)
-      return p ? poiKey(p) : null
+    same(`Matching ${name}`, `poi:${cat}`, (p) => {
+      const n = nearestPoi(p, cat)
+      return n ? poiKey(n) : null
     })
-    closer(`Measuring ${name}`, `poiMi:${cat}`, (s) => nearestPoiMiles(s, cat))
+    closer(`Measuring ${name}`, `poiMi:${cat}`, (p) => nearestPoiMiles(p, cat))
   }
   for (const f of AVAILABLE_MEASURE_FEATURE_KEYS)
-    closer(`Measuring ${MEASURE_FEATURE_LABELS[f].toLowerCase()}`, `feat:${f}`, (s) => distanceToFeatureMiles(s, f))
+    closer(`Measuring ${MEASURE_FEATURE_LABELS[f].toLowerCase()}`, `feat:${f}`, (p) => distanceToFeatureMiles(p, f))
+  return out
+}
+
+// A thermometer started where the seekers set off and ended at spot c: the
+// answer is whether the hider is nearer the end. Needs the shortest distance.
+function thermometer(from: LatLng, c: Spot): Template | null {
+  const d = haversineMiles(from, c.at)
+  const size = [...THERMOMETER_OPTIONS].reverse().find((o) => d >= o)
+  if (size === undefined) return null
+  return { label: `Thermometer ${size} mi`, side: (s) => haversineMiles(s, c.at) < haversineMiles(s, from) }
+}
+
+const COMPASS = ['N', 'NE', 'E', 'SE', 'S', 'SW', 'W', 'NW']
+const MI_LAT = 69.0
+
+// The grid of points a short walk off each reachable station, reached by walking
+// on from the station, and the points along the track every TRACK_STEP_MI,
+// reached when the first train the seekers could be on passes them.
+export function offStationSpots(
+  tt: DayTimetable,
+  from: LatLng,
+  t0: number,
+  aboard: boolean,
+  stations: Station[],
+  toStation: Map<string, number>,
+  within = REACH_MINUTES,
+  back = 3 * 60,
+): Spot[] {
+  const out: Spot[] = []
+  const r = Math.round(GRID_RADIUS_MI / GRID_STEP_MI)
+  for (const st of stations) {
+    const m = toStation.get(st.id)
+    if (m === undefined || !Number.isFinite(m)) continue
+    const lonMi = MI_LAT * Math.cos((st.lat * Math.PI) / 180)
+    for (let dy = -r; dy <= r; dy++)
+      for (let dx = -r; dx <= r; dx++) {
+        const mi = Math.hypot(dx, dy) * GRID_STEP_MI
+        if (!mi || mi > GRID_RADIUS_MI + 1e-9) continue
+        const at = { lat: st.lat + (dy * GRID_STEP_MI) / MI_LAT, lon: st.lon + (dx * GRID_STEP_MI) / lonMi }
+        const dir = COMPASS[Math.round(((Math.atan2(dx, dy) * 180) / Math.PI + 360) / 45) % 8]
+        const minutes = m + walkSeconds(st, at) / 60
+        if (minutes > within) continue
+        out.push({ at, minutes, where: `${mi.toFixed(1)} mi ${dir} of ${st.name}`, key: `g:${st.id}:${dx}:${dy}` })
+      }
+  }
+  const byId = new Map(stations.map((s) => [s.id, s]))
+  const name = (i: number) => byId.get(tt.stations[i].id)?.name ?? tt.stations[i].id
+  const best = new Map<string, Spot>()
+  const scan = (a: Arrivals, ok: (board: number) => boolean) => {
+    for (let i = 0; i < tt.dep.length; i++) {
+      if (tt.dep[i] < t0 - back - BOARD_BUFFER_S) continue
+      if (tt.dep[i] > t0 + within * 60) break
+      const b = a.boardConn[tt.trip[i]]
+      if (b < 0 || b > i || !ok(b)) continue
+      const p = tt.stations[tt.from[i]]
+      const q = tt.stations[tt.to[i]]
+      const n = Math.floor(haversineMiles(p, q) / TRACK_STEP_MI)
+      for (let k = 1; k <= n; k++) {
+        const f = k / (n + 1)
+        const at = tt.dep[i] + f * (tt.arr[i] - tt.dep[i])
+        if (at < t0) continue
+        const key = `t:${p.id}:${q.id}:${k}`
+        const minutes = (at - t0) / 60
+        if (minutes > within) continue
+        if ((best.get(key)?.minutes ?? Infinity) <= minutes) continue
+        best.set(key, {
+          at: { lat: p.lat + f * (q.lat - p.lat), lon: p.lon + f * (q.lon - p.lon) },
+          minutes,
+          where: `on the ${tt.tripRoute[tt.trip[i]]} between ${name(tt.from[i])} and ${name(tt.to[i])}`,
+          key,
+        })
+      }
+    }
+  }
+  scan(earliestArrivals(tt, from, t0, t0 + within * 60), (b) => tt.dep[b] >= t0)
+  if (aboard)
+    scan(earliestArrivals(tt, from, t0 - back - BOARD_BUFFER_S, t0 + within * 60), (b) => walkSeconds(from, tt.stations[tt.from[b]]) <= 1)
+  out.push(...best.values())
   return out
 }
 
@@ -151,7 +250,8 @@ export interface MoveRank {
 // One move's score, broken down: 12 min per bit − trip − pace × average miles left.
 export interface MoveOption {
   label: string
-  station?: string // candidate station; none for the move they made
+  where?: string // where the candidate is asked; none for the move they made
+  at?: LatLng
   minutes: number
   bits: number
   expectLeft: number // stations left on average once answered
@@ -171,11 +271,12 @@ export function expectedLeft(sides: ArrayLike<number | string | boolean>): numbe
   return sq / n
 }
 
-function option(label: string, station: string | undefined, minutes: number, believed: Station[], sides: (number | string | boolean)[], away: number): MoveOption {
+function option(label: string, spot: Spot | undefined, minutes: number, believed: Station[], sides: (number | string | boolean)[], away: number): MoveOption {
   const bits = bitsOf(sides)
   return {
     label,
-    station,
+    where: spot?.where,
+    at: spot?.at,
     minutes,
     bits,
     expectLeft: expectedLeft(sides),
@@ -186,8 +287,9 @@ function option(label: string, station: string | undefined, minutes: number, bel
 }
 
 // Rank the real move (question `q` at `spot` after `minutes` of travel) against every
-// candidate: each scored question from each station, reached at `toStation`'s
-// minutes.
+// candidate: each scored question from each station (reached at `toStation`'s
+// minutes) and each off-station spot, plus a thermometer from `from` to each of
+// them. Only spots reachable within REACH_MINUTES count.
 export function rankMove(
   q: QuestionRecord,
   minutes: number,
@@ -196,28 +298,34 @@ export function rankMove(
   spots: Station[],
   toStation: Map<string, number>,
   pace = MINUTES_PER_MILE,
+  extra: Spot[] = [],
+  from?: LatLng,
+  within = REACH_MINUTES,
 ): MoveRank | null {
   if (believed.length < 2) return null
   const sides = recordSides(q, believed)
   if (!sides) return null
   const bits = bitsOf(sides)
   const score = MINUTES_PER_BIT * bits - minutes - pace * meanMiles(spot, believed)
-  let best: { score: number; label: string; at?: Station; minutes: number; side?: (s: Station) => boolean | string | number } = {
-    score,
-    label: 'the move they made',
-    minutes,
-  }
+  let best: { score: number; t?: Template; c?: Spot; away: number } = { score, away: 0 }
   let better = 0
   let of = 1
+  const all: Spot[] = []
   for (const c of spots) {
     const m = toStation.get(c.id)
-    if (m === undefined || !Number.isFinite(m)) continue
-    const away = pace * meanMiles(c, believed)
-    for (const t of templates(c)) {
-      const v = MINUTES_PER_BIT * bitsOf(believed.map(t.side)) - m - away
+    if (m !== undefined && m <= within) all.push({ at: c, minutes: m, where: c.name, key: c.id, station: c })
+  }
+  all.push(...extra.filter((c) => c.minutes <= within))
+  for (const c of all) {
+    const away = pace * meanMiles(c.at, believed)
+    const ts = templates(c)
+    const th = from && thermometer(from, c)
+    if (th) ts.push(th)
+    for (const t of ts) {
+      const v = MINUTES_PER_BIT * bitsOf(believed.map(t.side)) - c.minutes - away
       of++
       if (v > score + 0.5) better++
-      if (v > best.score) best = { score: v, label: t.label, at: c, minutes: m, side: t.side }
+      if (v > best.score) best = { score: v, t, c, away }
     }
   }
   const mine = option('the move they made', undefined, minutes, believed, sides, pace * meanMiles(spot, believed))
@@ -229,6 +337,6 @@ export function rankMove(
     pace,
     left: believed.length,
     mine,
-    top: best.side && best.at && better > 0 ? option(best.label, best.at.id, best.minutes, believed, believed.map(best.side), pace * meanMiles(best.at, believed)) : mine,
+    top: best.t && best.c && better > 0 ? option(best.t.label, best.c, best.c.minutes, believed, believed.map(best.t.side), best.away) : mine,
   }
 }

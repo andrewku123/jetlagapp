@@ -32,7 +32,7 @@ import { arrivalAt, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificT
 import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
 import { groupPassword } from '../lib/gate'
-import { MINUTES_PER_BIT, minutesToStations, paceFrom, rankable, rankMove, type MoveRank } from '../lib/moveRanking'
+import { MINUTES_PER_BIT, minutesToStations, offStationSpots, paceFrom, rankable, rankMove, type MoveRank } from '../lib/moveRanking'
 import type { GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -292,7 +292,9 @@ function moveRanks(
     // judged on the fastest trip: time spent beyond it shows on the travel line, not as a worse move
     const minutes = legs.reduce((m, l) => m + l.fastest, 0)
     const toStation = minutesToStations(tt, tr.from, sec, tr.aboard)
-    const r = rankMove(q, minutes, spot, believedAt(Math.max(tr.leaveAt, (asked.get(q.id) ?? q.createdAt) - 1)), STATIONS, toStation, paceFrom(tr.from, STATIONS, toStation))
+    const extra = offStationSpots(tt, tr.from, sec, tr.aboard, STATIONS, toStation)
+    const believed = believedAt(Math.max(tr.leaveAt, (asked.get(q.id) ?? q.createdAt) - 1))
+    const r = rankMove(q, minutes, spot, believed, STATIONS, toStation, paceFrom(tr.from, STATIONS, toStation), extra, tr.from)
     if (r) out.set(q.id, r)
   }
   return out
@@ -762,8 +764,7 @@ function RoundView({
     }
     const keep = base.filter((s) => sides[s.id] === side)
     const ids = new Set(keep.map((s) => s.id))
-    const at = STATIONS.find((s) => s.id === r.top.station)
-    return { q: curQ, rank: r, remaining: keep, eliminated: base.filter((s) => !ids.has(s.id)), at }
+    return { q: curQ, rank: r, remaining: keep, eliminated: base.filter((s) => !ids.has(s.id)), at: r.top.at }
   }, [curQ, altFor, ranks, base, setup.hiderStation])
   const pickedPoints = useMemo(() => {
     const pts: { label: string; point: LatLng; color: string }[] = []
@@ -771,7 +772,7 @@ function RoundView({
       const h = STATIONS.find((s) => s.id === setup.hiderStation)
       if (h) pts.push({ label: `Hider: ${h.name}`, point: { lat: h.lat, lon: h.lon }, color: '#d97706' })
     }
-    if (alt?.at) pts.push({ label: `Top move: ${alt.rank.top.label} at ${alt.at.name}`, point: { lat: alt.at.lat, lon: alt.at.lon }, color: '#7c3aed' })
+    if (alt?.at) pts.push({ label: `Top move: ${alt.rank.top.label} at ${alt.rank.top.where}`, point: alt.at, color: '#7c3aed' })
     return pts
   }, [setup.hiderStation, alt])
 
@@ -1312,9 +1313,9 @@ function TimelineRow({
       )}
       {rank && (
         <div className="hint review-rank" title={`${rank.bits.toFixed(2)} bits from ${rank.left} stations · ${rank.pace.toFixed(1)} min per mile closer`}>
-          Move <strong>#{rank.rank.toLocaleString()}</strong> of {rank.of.toLocaleString()} · {rank.lost} min lost
+          Move <strong>#{rank.rank.toLocaleString()}</strong> of {rank.of.toLocaleString()}{rank.rank > 1 && ` (top ${topPercent(rank)})`} · {rank.lost} min lost
           {wait > 0 && ` · ${wait} min before asking`}
-          {rank.rank > 1 && rank.top.station && ` · top: ${rank.top.label} at ${NAME.get(rank.top.station) ?? rank.top.station}`}
+          {rank.rank > 1 && rank.top.where && ` · top: ${rank.top.label} at ${rank.top.where}`}
         </div>
       )}
       {rank && on && ev.kind === 'question' && (
@@ -1335,6 +1336,12 @@ function TimelineRow({
 }
 
 // The move they made beside the best-scoring one, each score broken into its parts.
+// Share of the moves compared that scored at least as well, as "12%".
+function topPercent(r: MoveRank): string {
+  const p = (100 * r.rank) / r.of
+  return `${p < 1 ? Number(p.toPrecision(1)) : Math.round(p)}%`
+}
+
 function MoveCompare({ rank, text, from, showAlt, onShowAlt }: { rank: MoveRank; text: string; from: string; showAlt?: boolean; onShowAlt?: (show: boolean) => void }) {
   const same = rank.top === rank.mine
   const cols = same ? [rank.mine] : [rank.mine, rank.top]
@@ -1358,7 +1365,7 @@ function MoveCompare({ rank, text, from, showAlt, onShowAlt }: { rank: MoveRank;
           <tr>
             <th>Asked at</th>
             <td>{from}</td>
-            {!same && <td>{NAME.get(rank.top.station!) ?? rank.top.station}</td>}
+            {!same && <td>{rank.top.where}</td>}
           </tr>
           <tr>
             <th>Fastest trip</th>
