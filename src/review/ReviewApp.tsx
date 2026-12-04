@@ -970,10 +970,10 @@ function PlaceList({ ids, options, onChange }: { ids: string[]; options: Station
   return (
     <div className="review-places">
       {ids.map((id) => (
-        <span key={id} className="tag">
-          {NAME.get(id) ?? id}{' '}
-          <button type="button" aria-label={`Remove ${NAME.get(id) ?? id}`} onClick={() => onChange(ids.filter((x) => x !== id))}>
-            ×
+        <span key={id} className="station-chip">
+          <span className="station-chip-name">{NAME.get(id) ?? id}</span>
+          <button type="button" className="station-chip-x" aria-label={`Remove ${NAME.get(id) ?? id}`} onClick={() => onChange(ids.filter((x) => x !== id))}>
+            ✕
           </button>
         </span>
       ))}
