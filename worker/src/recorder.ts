@@ -1,7 +1,8 @@
 import { decodeFeed } from './gtfsrt'
-import { FEEDS, SOURCE, packTrip, type Env, type FeedDef } from './feeds'
+import { FEEDS, SOURCE, packTrip, type Env, type FeedDef, type PackedTrip } from './feeds'
 import { inWindow, pacific } from './time'
-import { gzip } from './util'
+import { loadTimes, mergeTrips, saveTimes, type DayTimes } from './times'
+import { gunzip, gzip } from './util'
 
 const BUCKET_MS = 10 * 60_000
 
@@ -28,6 +29,8 @@ const emptyStat = (): FeedStat => ({
 export class Recorder implements DurableObject {
   private prev = new Map<string, { bucket: number; trips: Map<string, string> }>()
   private stats: Record<string, FeedStat> | null = null
+  // Today's final train times per feed; unsaved parts go to D1 with each full poll.
+  private times = new Map<string, { day: string; trips: DayTimes; dirty: Set<string> }>()
 
   constructor(
     private state: DurableObjectState,
@@ -56,6 +59,7 @@ export class Recorder implements DurableObject {
       }
       return Response.json({ started: false })
     }
+    if (path === '/times' && req.method === 'POST') return Response.json(await this.rebuild(new URL(req.url)))
     if (path === '/status') {
       const alarm = await this.state.storage.getAlarm()
       return Response.json({ recording: alarm !== null, nextPollAt: alarm, feeds: await this.loadStats() })
@@ -67,6 +71,8 @@ export class Recorder implements DurableObject {
     const now = Date.now()
     if (!this.recording(now)) {
       this.prev.clear()
+      await this.flushTimes()
+      this.times.clear()
       return
     }
     const stats = await this.loadStats()
@@ -111,8 +117,9 @@ export class Recorder implements DurableObject {
     const buf = new Uint8Array(await res.arrayBuffer())
     const feed = decodeFeed(buf, f.keep)
 
+    const packed = feed.trips.map(packTrip)
     const trips = new Map<string, string>()
-    for (const t of feed.trips) trips.set(t.id, JSON.stringify(packTrip(t)))
+    for (const t of packed) trips.set(t[0], JSON.stringify(t))
     const bucket = Math.floor(now / BUCKET_MS)
     const prev = this.prev.get(f.id)
     let kind: 'full' | 'diff'
@@ -139,8 +146,59 @@ export class Recorder implements DurableObject {
       ).bind(SOURCE, day, f.id, now, feed.ts, kind, n, data.byteLength, data),
     ])
     this.prev.set(f.id, { bucket, trips })
+    await this.addTimes(f.id, day, packed, kind === 'full')
     st.lastOkAt = now
     st.lastTrips = trips.size
     st.lastBytes = buf.byteLength
+  }
+
+  private async addTimes(feed: string, day: string, packed: PackedTrip[], flush: boolean) {
+    let t = this.times.get(feed)
+    if (!t || t.day !== day) {
+      if (t) await this.flushTimes(feed)
+      // Picks up what an earlier instance saved today, after an eviction or deploy.
+      t = { day, trips: await loadTimes(this.env, SOURCE, day, feed), dirty: new Set() }
+      this.times.set(feed, t)
+    }
+    for (const p of mergeTrips(t.trips, packed)) t.dirty.add(p)
+    if (flush) await this.flushTimes(feed)
+  }
+
+  private async flushTimes(only?: string) {
+    for (const [feed, t] of this.times) {
+      if ((only && feed !== only) || !t.dirty.size) continue
+      await saveTimes(this.env, SOURCE, t.day, feed, t.trips, t.dirty)
+      t.dirty.clear()
+    }
+  }
+
+  // POST /times?day=&feed=&from=&to=[&reset=1]: fold the raw polls fetched in
+  // [from, to] into that day's train times. Run in time order, a couple of hours at a
+  // time, to build them for a day recorded before trip_times existed.
+  private async rebuild(url: URL) {
+    const day = url.searchParams.get('day') ?? ''
+    const feed = url.searchParams.get('feed') ?? ''
+    const from = Number(url.searchParams.get('from'))
+    const to = Number(url.searchParams.get('to'))
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(day) || !FEEDS.some((f) => f.id === feed) || !(to > from)) {
+      return { error: 'pass day, feed, from and to' }
+    }
+    if (day === pacific(Date.now()).day) return { error: 'today is built live' }
+    if (url.searchParams.get('reset') === '1') {
+      await this.env.DB.prepare('DELETE FROM trip_times WHERE source = ? AND day = ? AND feed = ?').bind(SOURCE, day, feed).run()
+    }
+    const times = await loadTimes(this.env, SOURCE, day, feed)
+    const rows = await this.env.DB.prepare(
+      'SELECT data FROM snapshots WHERE source = ? AND day = ? AND feed = ? AND fetched_at >= ? AND fetched_at < ? ORDER BY fetched_at',
+    )
+      .bind(SOURCE, day, feed, from, to)
+      .all<{ data: ArrayBuffer | number[] }>()
+    const dirty = new Set<string>()
+    for (const r of rows.results) {
+      const d = JSON.parse(await gunzip(r.data)) as { trips: PackedTrip[] }
+      for (const p of mergeTrips(times, d.trips)) dirty.add(p)
+    }
+    await saveTimes(this.env, SOURCE, day, feed, times, dirty)
+    return { day, feed, polls: rows.results.length, trips: times.size, parts: [...dirty] }
   }
 }

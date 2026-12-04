@@ -232,7 +232,7 @@ body input[type="checkbox"] {
   appearance: none; -webkit-appearance: none; flex: none; box-sizing: border-box;
   width: 15px; height: 15px; min-width: 0; margin: 0; padding: 0;
   display: inline-grid; place-content: center; vertical-align: middle;
-  background: var(--panel2); border: 1px solid var(--muted); border-radius: 4px; cursor: pointer;
+  background: var(--panel2); border: 1px solid #56616d; border-radius: 4px; cursor: pointer;
 }
 body input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
 body input[type="checkbox"]:checked::after {
