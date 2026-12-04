@@ -614,7 +614,27 @@ function RoundView({
     const keep = new Set(remaining.map((s) => s.id))
     return base.filter((s) => !keep.has(s.id))
   }, [base, remaining])
-  const records = useMemo(() => questions.filter((q) => q.createdAt <= t).map(asActive), [questions, t])
+  // Past the endgame start the map shows the endgame board, like the game does:
+  // one station's hiding zone, with endgame questions shaded inside it (no
+  // stripes). The station is the hider's (Setup), else the one the board locked
+  // endgame onto, else the only one left.
+  const inEndgame = setup.endgameStartAt !== undefined && t >= setup.endgameStartAt
+  const endgameStation = useMemo(() => {
+    if (!inEndgame) return null
+    const id = setup.hiderStation ?? game.endgame ?? (remaining.length === 1 ? remaining[0].id : null)
+    return (id && STATIONS.find((s) => s.id === id)) || null
+  }, [inEndgame, setup.hiderStation, game.endgame, remaining])
+  const records = useMemo(
+    () =>
+      questions
+        .filter((q) => q.createdAt <= t)
+        .map((q) => {
+          const rec = asActive(q)
+          const endgame = setup.endgameStartAt !== undefined && q.createdAt >= setup.endgameStartAt
+          return endgame === !!rec.endgame ? rec : { ...rec, endgame }
+        }),
+    [questions, t, setup.endgameStartAt],
+  )
   const manualAt = useMemo(
     () =>
       new Set(
@@ -659,8 +679,8 @@ function RoundView({
         <div className="mapwrap">
           <MapView
             viewResetKey={0}
-            remaining={remaining}
-            eliminated={eliminated}
+            remaining={endgameStation ? [endgameStation] : remaining}
+            eliminated={endgameStation ? base.filter((s) => s.id !== endgameStation.id) : eliminated}
             showEliminated
             satellite={false}
             starred={new Set()}
@@ -679,7 +699,7 @@ function RoundView({
             onUpdateAnnotation={noop}
             onMovePoint={noop}
             onClearAnnotations={noop}
-            endgameStation={null}
+            endgameStation={endgameStation}
             hidingRadiusMi={hidingRadiusMi(game.gameSize, game.zoneCurses)}
             stripes
             focusTarget={null}
