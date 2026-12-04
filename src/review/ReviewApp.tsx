@@ -515,6 +515,8 @@ function RoundView({
     return h.round === round.id ? h : { t: undefined, editing: !round.review }
   })
   const [editing, setEditing] = useState(initial.editing)
+  // phones: the Timeline is a bottom sheet over the map
+  const [sheetOpen, setSheetOpen] = useState(false)
   const [setup, setSetup] = useState<ReviewSetup>(
     () =>
       round.review ?? {
@@ -731,7 +733,12 @@ function RoundView({
           {editing ? 'Done' : 'Edit'}
         </button>
       </header>
-      <div className="body">
+      <div className={`body${sheetOpen && !editing ? ' sheet-open' : ''}`}>
+        {!editing && (
+          <button className="sheet-toggle" onClick={() => setSheetOpen((v) => !v)} aria-label={sheetOpen ? 'Hide timeline' : 'Show timeline'}>
+            {sheetOpen ? '▾ Map' : '▴ Timeline'}
+          </button>
+        )}
         {!editing && (
         <div className="mapwrap">
           <MapView
@@ -772,6 +779,7 @@ function RoundView({
         </div>
         )}
         <aside className={`sidebar review-side${editing ? ' review-full' : ''}`}>
+          {!editing && <button className="sheet-grab" onClick={() => setSheetOpen((v) => !v)} aria-label="Toggle timeline" />}
           {!editing && (
           <div className="review-step">
             <button onClick={() => go(step - 1)} disabled={step < 0}>
