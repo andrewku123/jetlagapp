@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MapView from '../components/MapView'
 import QuestionForm from '../components/QuestionForm'
 import { askGroupCounts } from '../data/questions'
@@ -615,22 +615,45 @@ function RoundView({
   const last = events[events.length - 1]?.at ?? round.savedAt
   const [t, setT] = useState(initial.t ?? last)
   useEffect(() => writeHash({ round: round.id, t: String(t), ...(editing ? { edit: '1' } : {}) }), [round.id, t, editing])
-  const asked = useMemo(
-    () => events.filter((e): e is Extract<TimelineEvent, { kind: 'question' }> => e.kind === 'question'),
-    [events],
-  )
-  // Prev/Next stops: each question, plus the endgame start (before a question asked at the same moment)
-  const stops = useMemo(
+  // Prev/Next stop at every timeline row that can change the count: each
+  // question, each run of hand cross-outs (or put-backs) and the endgame
+  // start (listed before a question asked at the same moment), not curses.
+  const steps = useMemo(
     () =>
-      [
-        ...asked.map((q, n) => ({ at: q.at, q, n })),
-        ...(setup.endgameStartAt !== undefined ? [{ at: setup.endgameStartAt, q: null, n: -1 }] : []),
-      ].sort((a, b) => a.at - b.at || (a.q ? 1 : 0) - (b.q ? 1 : 0)),
-    [asked, setup.endgameStartAt],
+      rows.flatMap((r): Step[] => {
+        if ('curse' in r) return []
+        if ('endgame' in r) return [{ at: r.at, endgame: true }]
+        if ('ev' in r) return [{ at: r.ev.at, before: r.ev.before, left: r.ev.left, ev: r.ev, count: 1 }]
+        const a = r.group[0].ev
+        const z = r.group[r.group.length - 1].ev
+        return [{ at: z.at, before: a.before, left: z.left, ev: a, count: r.group.length }]
+      }),
+    [rows],
   )
-  const step = stops.reduce((k, e, i) => (e.at <= t ? i : k), -1)
-  const cur = step >= 0 ? stops[step] : null
-  const go = (i: number) => setT(i < 0 ? Math.min(first, stops[0]?.at ?? first) - 1 : stops[Math.min(i, stops.length - 1)].at)
+  const step = steps.reduce((k, e, i) => (e.at <= t ? i : k), -1)
+  const cur = step >= 0 ? steps[step] : null
+  // Prev/Next scroll the list so the highlighted row is in view; scrolling by
+  // hand afterwards is left alone.
+  const panelRef = useRef<HTMLDivElement>(null)
+  const follow = useRef(false)
+  const go = (i: number) => {
+    follow.current = true
+    setT(i < 0 ? Math.min(first, steps[0]?.at ?? first) - 1 : steps[Math.min(i, steps.length - 1)].at)
+  }
+  useEffect(() => {
+    if (!follow.current) return
+    follow.current = false
+    const panel = panelRef.current
+    if (!panel) return
+    const row = panel.querySelector<HTMLElement>('.review-timeline > .review-on')
+    let top = 0
+    if (row) {
+      const pr = panel.getBoundingClientRect()
+      const rr = row.getBoundingClientRect()
+      top = panel.scrollTop + rr.top - pr.top - (panel.clientHeight - rr.height) / 2
+    }
+    panel.scrollTo({ top, behavior: 'smooth' })
+  }, [t])
   const remaining = useMemo(() => remainingAt(base, game, questions, t), [base, game, questions, t])
   const eliminated = useMemo(() => {
     const keep = new Set(remaining.map((s) => s.id))
@@ -755,31 +778,35 @@ function RoundView({
               ‹ Prev
             </button>
             <div className="review-now">
-              {cur?.q ? (
+              {cur && !cur.endgame ? (
                 <>
                   <span className="hint">
-                    Q{cur.n + 1} of {asked.length} · {clock(cur.at)} · {cur.q.before === cur.q.left ? `${cur.q.left} left` : `${cur.q.before} → ${cur.q.left} left`}
+                    {step + 1} of {steps.length} · {clock(cur.at)} · {cur.before === cur.left ? `${cur.left} left` : `${cur.before} → ${cur.left} left`}
                   </span>
-                  <div>{describeRecord(cur.q.record, game.units)}</div>
+                  <div>
+                    {cur.ev.kind === 'question'
+                      ? describeRecord(cur.ev.record, game.units)
+                      : `${cur.ev.kind === 'out' ? 'Crossed out' : 'Put back'} ${cur.count > 1 ? `${cur.count} stations` : (NAME.get(cur.ev.stationId) ?? cur.ev.stationId)}`}
+                  </div>
                 </>
               ) : cur ? (
                 <>
                   <span className="hint">
-                    {clock(cur.at)} · {remaining.length} left
+                    {step + 1} of {steps.length} · {clock(cur.at)} · {remaining.length} left
                   </span>
                   <div>Endgame started{endgameStation ? `: ${endgameStation.name}` : ''}</div>
                 </>
               ) : (
-                <span className="hint">{asked.length ? 'Start, before the first question' : 'No questions logged'}</span>
+                <span className="hint">{steps.length ? 'Start, before anything was logged' : 'Nothing logged'}</span>
               )}
             </div>
-            <button onClick={() => go(step + 1)} disabled={step >= stops.length - 1}>
+            <button onClick={() => go(step + 1)} disabled={step >= steps.length - 1}>
               Next ›
             </button>
           </div>
           )}
           {!editing && (
-            <div className="panel">
+            <div className="panel" ref={panelRef}>
               {reachToggle(`Ring the ${reachCount} stations the hider could reach in ${cutoffMin} min`, 'chk reach-chk')}
               {standIn && (
                 <p className="hint">
@@ -1120,6 +1147,7 @@ function StationSelect({ value, options, onChange }: { value?: string; options: 
 }
 
 type EventRow = { at: number; ev: TimelineEvent; i: number }
+type Step = { at: number; endgame: true } | { at: number; endgame?: false; before: number; left: number; ev: TimelineEvent; count: number }
 type Row = EventRow | { at: number; curse: ReviewCurse } | { at: number; group: EventRow[] } | { at: number; endgame: true }
 
 function TimelineRow({
