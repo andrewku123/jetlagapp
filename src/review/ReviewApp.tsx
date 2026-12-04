@@ -765,17 +765,25 @@ function StationSelect({ value, options, onChange }: { value?: string; options: 
     )
   return (
     <div className="station-pick">
-      <input
-        type="search"
-        placeholder="Search stations"
-        value={q}
-        autoFocus={open}
-        onFocus={() => setOpen(true)}
-        onChange={(e) => {
-          setQ(e.target.value)
-          setOpen(true)
-        }}
-      />
+      <div className="search-input-wrap">
+        <input
+          type="search"
+          className="suspect-search"
+          placeholder="Search stations"
+          value={q}
+          autoFocus={open}
+          onFocus={() => setOpen(true)}
+          onChange={(e) => {
+            setQ(e.target.value)
+            setOpen(true)
+          }}
+        />
+        {q && (
+          <button className="search-clear" aria-label="Clear search" onClick={() => setQ('')}>
+            ✕
+          </button>
+        )}
+      </div>
       {open && (
         <>
           <ul className="station-list">
