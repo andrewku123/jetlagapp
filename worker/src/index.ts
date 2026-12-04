@@ -1,8 +1,9 @@
-import { REGION_SOURCES, SOURCE, type Env } from './feeds'
+import { FEEDS, REGION_SOURCES, SOURCE, type Env } from './feeds'
 import { Recorder } from './recorder'
 import { handleRounds } from './rounds'
 import { cleanup, dayIndex, parseAt, rowsBetween, setKept, snapshotAt } from './store'
 import { pacific } from './time'
+import { dayTimes } from './times'
 import { CORS, error, json } from './util'
 
 export { Recorder }
@@ -49,7 +50,7 @@ async function route(req: Request, env: Env): Promise<Response> {
 
   if (parts[0] === 'rounds' && parts.length <= 2) return handleRounds(req, env, parts[1] ? decodeURIComponent(parts[1]) : null)
 
-  // /<region>/<date>[/<feed>|/keep]
+  // /<region>/<date>[/<feed>|/times|/keep]
   const source = REGION_SOURCES[parts[0]]
   if (parts.length >= 2 && DAY_RE.test(parts[1])) {
     if (!source) return error(404, `no recordings for region ${parts[0]}`)
@@ -58,6 +59,15 @@ async function route(req: Request, env: Env): Promise<Response> {
     if (parts.length === 3 && parts[2] === 'keep' && (req.method === 'POST' || req.method === 'DELETE')) {
       await setKept(env, source, day, req.method === 'POST')
       return json(await dayIndex(env, source, day))
+    }
+    if (parts.length === 3 && parts[2] === 'times' && req.method === 'GET') {
+      return json(await dayTimes(env, source, day, FEEDS.map((f) => f.id)))
+    }
+    if (parts.length === 3 && parts[2] === 'times' && req.method === 'POST') {
+      const q = new URLSearchParams(url.search)
+      q.set('day', day)
+      const res = await recorder(env).fetch(`https://recorder/times?${q}`, { method: 'POST' })
+      return json(await res.json())
     }
     if (parts.length === 3 && req.method === 'GET') {
       const feed = parts[2]

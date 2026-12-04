@@ -128,6 +128,7 @@ export interface ReviewSetup {
   askedAt?: Record<string, number> // question id -> ask time set in cleanup, unix ms
   loggedAt?: Record<string, number> // question id -> corrected log time set in cleanup, unix ms
   added?: QuestionRecord[] // questions logged only in cleanup (forgotten in the game)
+  startedAt?: Record<string, number> // thermometer id -> when the seekers set off from its start pin, unix ms
   curses?: ReviewCurse[]
 }
 

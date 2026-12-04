@@ -28,7 +28,7 @@ import {
 } from '../lib/reviewRounds'
 import { asActive, askTimes, buildTimeline, scheduleMismatch, countedQuestions, remainingAt, REVIEW_CUTOFF_MIN, type TimelineEvent } from '../lib/reviewTimeline'
 import { arrivalAt, dayTimetable, earliestArrivals, legsTo, pacificTime, rideOnTrip, serviceDate, type DayTimetable, type Leg, type NetworkFile } from '../lib/transitNetwork'
-import { curseMinutes, curseOrigin, curseOver, fastestClear, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
+import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import type { GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -37,6 +37,13 @@ const noop = () => {}
 
 // Where the seekers were when they asked. A thermometer is asked at its end
 // point, after walking from its start.
+function thermoStart(q: QuestionRecord): LatLng | null {
+  if (q.kind !== 'thermometer') return null
+  const lat = Number(q.params.fromLat)
+  const lon = Number(q.params.fromLon)
+  return Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? { lat, lon } : null
+}
+
 function spotOf(q: QuestionRecord): LatLng | null {
   const end = q.kind === 'thermometer'
   const lat = Number(end ? q.params.toLat : (q.params.fromLat ?? q.params.lat))
@@ -64,6 +71,10 @@ interface Travel {
   took: number
   via: string
   onBoard: string[]
+  afterCurse?: string // counted from where this curse was cleared, at the clear
+  // A thermometer with a started time: the stretch above ends at its start pin,
+  // and this is the ride from there to where it was asked.
+  ride?: { fastest: number; took: number; via: string }
 }
 
 function useNetwork(): NetworkFile | null | 'none' {
@@ -100,7 +111,8 @@ function timetables(net: NetworkFile) {
 }
 
 // Fastest transit time between consecutive question spots, against how long it
-// took. A stretch that overlaps a curse is curse time, and anything from the
+// took. A stretch that overlaps a curse is curse time (unless where it was cleared
+// is known: then from there, at the clear), and anything from the
 // endgame start on is endgame; neither gets a comparison. Nor does the trip to a
 // randomized question: the seekers moved to ask a different one.
 function travelBetweenQuestions(
@@ -112,6 +124,7 @@ function travelBetweenQuestions(
   endgameAt?: number,
   randomized: Set<string> = new Set(),
   leftEarly: Set<string> = new Set(),
+  started: Record<string, number> = {},
 ): Map<string, Travel> {
   // Seekers move on once the previous answer is in (when it was logged), or as
   // soon as they asked if they left before the answer or asked from a train; the
@@ -120,36 +133,66 @@ function travelBetweenQuestions(
   const leftAt = (q: QuestionRecord) => (leftEarly.has(q.id) || onTrain.has(q.id) ? askedAt(q) : q.createdAt)
   const out = new Map<string, Travel>()
   const day = timetables(net)
+  const fastest = (from: LatLng, onBoard: string | undefined, to: LatLng, at: number) => {
+    const { tt, sec } = day(at)
+    if (!tt) return null
+    let secs: number
+    let legs: Leg[]
+    if (onBoard) {
+      // Already aboard: they ride on from the nearest station, on any train
+      // that left it up to 3 min before they asked.
+      const quick = rideOnTrip(tt, from, to, sec)
+      secs = quick.secs
+      legs = quick.legs
+    } else {
+      const a = earliestArrivals(tt, from, sec)
+      const best = arrivalAt(tt, a, to)
+      secs = best.at - sec
+      legs = best.station < 0 ? [] : legsTo(tt, a, best.station)
+    }
+    const rides = legs.flatMap((l) => (l.kind === 'ride' ? [l.route] : []))
+    return { fastest: Math.round(secs / 60), via: rides.length ? rides.join(' → ') : 'walking' }
+  }
+  const mins = (from: number, to: number) => Math.max(0, Math.round((to - from) / 60_000))
   let prev: { q: QuestionRecord; spot: LatLng; onBoard?: string } | null = null
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
     const here = travelSpot(q, onTrain)
     if (!here) continue
     const { spot } = here
     if (endgameAt !== undefined && q.createdAt >= endgameAt) break
-    if (prev && !randomized.has(q.id) && !curseOver(curses, leftAt(prev.q), askedAt(q))) {
-      const { tt, sec } = day(leftAt(prev.q))
-      if (tt) {
-        let secs: number
-        let legs: Leg[]
-        if (prev.onBoard) {
-          // Already aboard: they ride on from the nearest station, on any train
-          // that left it up to 3 min before they asked.
-          const quick = rideOnTrip(tt, prev.spot, spot, sec)
-          secs = quick.secs
-          legs = quick.legs
+    if (prev && !randomized.has(q.id)) {
+      const left = leftAt(prev.q)
+      const startSpot = thermoStart(q)
+      const startAt = started[q.id]
+      const split = startSpot && startAt !== undefined && startAt > left && startAt < askedAt(q)
+      const resume = resumeAfterCurse(curses, left, split ? startAt : askedAt(q), STATIONS)
+      if (resume) {
+        const from = resume.spot ?? prev.spot
+        const aboard = resume.spot ? undefined : prev.onBoard
+        const afterCurse = resume.curse ? resume.curse.name || 'the curse' : undefined
+        if (split) {
+          const toStart = fastest(from, aboard, startSpot, resume.at)
+          const ride = curseOver(curses, startAt, askedAt(q)) ? null : fastest(startSpot, undefined, spot, startAt)
+          if (toStart) {
+            out.set(q.id, {
+              ...toStart,
+              took: mins(resume.at, startAt),
+              onBoard: aboard ? [aboard] : [],
+              afterCurse,
+              ...(ride && { ride: { ...ride, took: mins(startAt, askedAt(q)) } }),
+            })
+          }
         } else {
-          const a = earliestArrivals(tt, prev.spot, sec)
-          const best = arrivalAt(tt, a, spot)
-          secs = best.at - sec
-          legs = best.station < 0 ? [] : legsTo(tt, a, best.station)
+          const best = fastest(from, aboard, spot, resume.at)
+          if (best) {
+            out.set(q.id, {
+              ...best,
+              took: mins(resume.at, askedAt(q)),
+              onBoard: [aboard, here.onBoard].filter((n): n is string => !!n),
+              afterCurse,
+            })
+          }
         }
-        const rides = legs.flatMap((l) => (l.kind === 'ride' ? [l.route] : []))
-        out.set(q.id, {
-          fastest: Math.round(secs / 60),
-          took: Math.max(0, Math.round((askedAt(q) - leftAt(prev.q)) / 60_000)),
-          via: rides.length ? rides.join(' → ') : 'walking',
-          onBoard: [prev.onBoard, here.onBoard].filter((n): n is string => !!n),
-        })
       }
     }
     prev = { q, ...here }
@@ -157,14 +200,29 @@ function travelBetweenQuestions(
   return out
 }
 
-// Each question whose stretch since the previous one overlaps a curse.
-function cursedQuestions(questions: QuestionRecord[], curses: ReviewCurse[], startAt?: number): Map<string, ReviewCurse> {
+// Each question whose stretch since the previous one is cut by a curse and can't
+// be ranked from where it was cleared. Timed like the travel rows: from leaving
+// the previous question to this one's ask.
+function cursedQuestions(
+  questions: QuestionRecord[],
+  curses: ReviewCurse[],
+  asked: Map<string, number>,
+  leftEarly: Set<string>,
+  onTrain: Set<string>,
+  started: Record<string, number>,
+  startAt?: number,
+): Map<string, ReviewCurse> {
+  const askedAt = (q: QuestionRecord) => asked.get(q.id) ?? q.createdAt
   const out = new Map<string, ReviewCurse>()
   let prev = startAt
   for (const q of [...questions].sort((a, b) => a.createdAt - b.createdAt)) {
-    const c = prev === undefined ? null : curseOver(curses, prev, q.createdAt)
-    if (c) out.set(q.id, c)
-    prev = q.createdAt
+    // A thermometer with a started time is ranked up to its start pin.
+    const set = started[q.id]
+    const to =
+      prev !== undefined && thermoStart(q) && set !== undefined && set > prev && set < askedAt(q) ? set : askedAt(q)
+    const c = prev === undefined ? null : curseOver(curses, prev, to)
+    if (c && prev !== undefined && !resumeAfterCurse(curses, prev, to, STATIONS)) out.set(q.id, c)
+    prev = leftEarly.has(q.id) || onTrain.has(q.id) ? to : q.createdAt
   }
   return out
 }
@@ -391,10 +449,13 @@ function RoundView({
   const leftEarly = useMemo(() => new Set(setup.leftEarly ?? []), [setup.leftEarly])
   const askAt = useMemo(() => askTimes(game.questions, game.gameSize, setup.askedAt), [game.questions, game.gameSize, setup.askedAt])
   const travel = useMemo(
-    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly) : new Map<string, Travel>()),
-    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly],
+    () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt) : new Map<string, Travel>()),
+    [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt],
   )
-  const cursed = useMemo(() => cursedQuestions(questions, curses, setup.startAt), [questions, curses, setup.startAt])
+  const cursed = useMemo(
+    () => cursedQuestions(questions, curses, askAt, leftEarly, onTrain, setup.startedAt ?? {}, setup.startAt),
+    [questions, curses, askAt, leftEarly, onTrain, setup.startedAt, setup.startAt],
+  )
   const trips = useMemo(
     () => (net && net !== 'none' ? curseTrips(net, curses, questions, onTrain) : new Map<string, CurseTrips>()),
     [net, curses, questions],
@@ -637,7 +698,7 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "left before the answer" when you moved on right after asking: the next trip then starts at the ask time (always so for "asked on a train"). Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
+              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "left before the answer" when you moved on right after asking: the next trip then starts at the ask time (always so for "asked on a train"). Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). For a thermometer, set "Started" to when you left its start pin: the trip there and the thermometer ride are then ranked separately. Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
               <AddQuestion
                 game={game}
                 date={setup.gameDate ?? pacificTime(round.savedAt).date}
@@ -746,6 +807,23 @@ function RoundView({
                         />
                         {setup.askedAt?.[q.id] === undefined && q.askedAt === undefined && <span className="hint">assumed</span>}
                       </div>
+                      {thermoStart(q) && (
+                        <div className="row">
+                          <label>Started</label>
+                          <input
+                            type="time"
+                            value={toLocalInput(setup.startedAt?.[q.id]).slice(11)}
+                            onChange={(e) => {
+                              const next = { ...setup.startedAt }
+                              const at = e.target.value ? fromLocalInput(`${pacificTime(q.createdAt).date}T${e.target.value}`) : undefined
+                              if (at === undefined) delete next[q.id]
+                              else next[q.id] = at
+                              edit({ startedAt: next })
+                            }}
+                          />
+                          <span className="hint">at start pin</span>
+                        </div>
+                      )}
                       </div>
                       {flags.map((f) => (
                         <span key={f} className="tag">
@@ -891,12 +969,23 @@ function TimelineRow({
       </div>
       {travel && (
         <div className="hint">
-          Fastest from last spot: {travel.fastest} min ({travel.via}) · took {travel.took} min
+          Fastest from {travel.afterCurse ? `where ${travel.afterCurse} was cleared` : 'last spot'}
+          {travel.ride && ' to the thermometer start'}: {travel.fastest} min ({travel.via}) · took {travel.took} min
           {travel.onBoard.length > 0 && ` · asked on a train, counted from ${travel.onBoard.join(' and ')}`}
           {scheduleMismatch(travel.fastest, travel.took) ? (
             <span className="tag">schedule mismatch, not counted</span>
           ) : (
             travel.fastest > travel.took && ' · beat the estimate, 0 min lost'
+          )}
+        </div>
+      )}
+      {travel?.ride && (
+        <div className="hint">
+          Thermometer ride, fastest: {travel.ride.fastest} min ({travel.ride.via}) · took {travel.ride.took} min
+          {scheduleMismatch(travel.ride.fastest, travel.ride.took) ? (
+            <span className="tag">schedule mismatch, not counted</span>
+          ) : (
+            travel.ride.fastest > travel.ride.took && ' · beat the estimate, 0 min lost'
           )}
         </div>
       )}
@@ -1061,6 +1150,25 @@ function AddQuestion({
   )
 }
 
+// "lat, lon" text box; keeps what's typed until it parses, blank clears it.
+function SpotInput({ value, onChange }: { value?: LatLng; onChange: (v?: LatLng) => void }) {
+  const [text, setText] = useState(value ? `${value.lat}, ${value.lon}` : '')
+  const bad = text.trim() !== '' && !parseSpot(text)
+  return (
+    <input
+      value={text}
+      placeholder="lat, lon"
+      aria-invalid={bad}
+      title={bad ? 'Use "lat, lon", e.g. 37.7749, -122.4194' : undefined}
+      onChange={(e) => {
+        setText(e.target.value)
+        const spot = parseSpot(e.target.value)
+        if (spot || !e.target.value.trim()) onChange(spot ?? undefined)
+      }}
+    />
+  )
+}
+
 // Curses entered after the game: a window is all that's needed; places are optional.
 function CurseEditor({
   curses,
@@ -1086,8 +1194,9 @@ function CurseEditor({
     <div className="review-curses">
       <h3>Curses</h3>
       <p className="hint">
-        The window between cast and cleared is curse time: nothing in it is ranked. Places where it could be cleared are
-        optional; with them, the trip is checked against the fastest one. Hindsight places are only a side note.
+        The window between cast and cleared is curse time: nothing in it is ranked. With where it was cleared, the trip
+        from there to the next question is ranked again. Places where it could be cleared are optional; with them, the
+        trip is checked against the fastest one. Hindsight places are only a side note.
       </p>
       {curses.map((c, i) => (
         <div key={c.id} className="review-curse">
@@ -1103,6 +1212,15 @@ function CurseEditor({
             <label>Cleared</label>
             <input type="datetime-local" value={toLocalInput(c.endAt)} onChange={(e) => set(c.id, { endAt: fromLocalInput(e.target.value) ?? c.endAt })} />
           </div>
+          <div className="row">
+            <label>Cleared at</label>
+            <StationSelect value={c.clearStation} options={options} onChange={(v) => set(c.id, { clearStation: v })} />
+          </div>
+          <div className="row">
+            <label>Or exact spot</label>
+            <SpotInput value={c.clearSpot} onChange={(v) => set(c.id, { clearSpot: v })} />
+          </div>
+          <p className="hint">Paste "lat, lon" if it wasn't cleared at a station; it wins over the station.</p>
           <div className="row">
             <label>Seekers were at</label>
             <StationSelect value={c.fromStation} options={options} onChange={(v) => set(c.id, { fromStation: v })} />

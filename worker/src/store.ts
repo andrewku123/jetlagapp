@@ -2,10 +2,14 @@ import type { Env, PackedTrip } from './feeds'
 import { addDays, pacific, pacificToMs } from './time'
 import { gunzip } from './util'
 
+// Raw polls (~17 MB a weekday) stay for today and the RAW_DAYS before it.
+// Train times (trip_times, ~0.2 MB a day) stay RETENTION_DAYS, and
+// forever on days a saved round or keep holds.
+export const RAW_DAYS = 4
 export const RETENTION_DAYS = 30
-// D1's free plan caps a database at 500 MB; past this, the oldest days that
-// aren't kept or used by a round go first, even inside RETENTION_DAYS.
-export const MAX_SNAPSHOT_BYTES = 400 * 1024 * 1024
+// D1's free plan caps a database at 500 MB; past this, the oldest raw days go
+// first, even inside RAW_DAYS (never today's).
+export const MAX_SNAPSHOT_BYTES = 350 * 1024 * 1024
 
 interface Row {
   fetched_at: number
@@ -49,6 +53,11 @@ export async function dayIndex(env: Env, source: string, day: string) {
   )
     .bind(source, day)
     .all()
+  const times = await env.DB.prepare(
+    'SELECT feed, SUM(trips) AS trips, SUM(bytes) AS bytes FROM trip_times WHERE source = ? AND day = ? GROUP BY feed',
+  )
+    .bind(source, day)
+    .all()
   const kept = await env.DB.prepare('SELECT kept FROM days WHERE source = ? AND day = ?').bind(source, day).first<number>('kept')
   const rounds = await roundDays(env)
   return {
@@ -57,7 +66,9 @@ export async function dayIndex(env: Env, source: string, day: string) {
     kept: kept === 1,
     hasRound: rounds.has(day),
     expiresAfter: kept === 1 || rounds.has(day) ? null : addDays(day, RETENTION_DAYS),
+    rawExpiresAfter: addDays(day, RAW_DAYS),
     feeds: feeds.results,
+    times: times.results,
   }
 }
 
@@ -141,38 +152,47 @@ async function roundDays(env: Env): Promise<Set<string>> {
   return set
 }
 
-// Drops recordings older than RETENTION_DAYS unless the day is kept or a saved
+async function dropRaw(env: Env, source: string, day: string) {
+  await env.DB.prepare('DELETE FROM snapshots WHERE source = ? AND day = ?').bind(source, day).run()
+}
+
+// Raw polls go after RAW_DAYS (or sooner past MAX_SNAPSHOT_BYTES), except a kept
+// or round day's while it has no train times yet (recorded before they existed).
+// Train times and the day itself go after RETENTION_DAYS unless kept or a saved
 // round touches it.
 export async function cleanup(env: Env, now = Date.now()) {
-  const cutoff = addDays(pacific(now).day, -RETENTION_DAYS)
-  const rounds = await roundDays(env)
-  const old = await env.DB.prepare('SELECT source, day FROM days WHERE day < ? AND kept = 0')
-    .bind(cutoff)
-    .all<{ source: string; day: string }>()
-  const deleted: string[] = []
-  for (const { source, day } of old.results) {
-    if (rounds.has(day)) continue
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM snapshots WHERE source = ? AND day = ?').bind(source, day),
-      env.DB.prepare('DELETE FROM days WHERE source = ? AND day = ?').bind(source, day),
-    ])
-    deleted.push(day)
-  }
   const today = pacific(now).day
-  const sizes = await env.DB.prepare(
-    `SELECT s.source, s.day, SUM(s.bytes) AS bytes, d.kept FROM snapshots s
-       LEFT JOIN days d ON d.source = s.source AND d.day = s.day GROUP BY s.source, s.day ORDER BY s.day`,
-  ).all<{ source: string; day: string; bytes: number; kept: number | null }>()
-  let total = sizes.results.reduce((a, r) => a + r.bytes, 0)
-  for (const r of sizes.results) {
-    if (total <= MAX_SNAPSHOT_BYTES) break
-    if (r.kept === 1 || rounds.has(r.day) || r.day === today) continue
-    await env.DB.batch([
-      env.DB.prepare('DELETE FROM snapshots WHERE source = ? AND day = ?').bind(r.source, r.day),
-      env.DB.prepare('DELETE FROM days WHERE source = ? AND day = ?').bind(r.source, r.day),
-    ])
-    total -= r.bytes
-    deleted.push(r.day)
+  const rounds = await roundDays(env)
+  const days = await env.DB.prepare(
+    `SELECT d.source, d.day, d.kept,
+            (SELECT COUNT(*) FROM trip_times t WHERE t.source = d.source AND t.day = d.day) AS parts,
+            (SELECT COALESCE(SUM(bytes), 0) FROM snapshots s WHERE s.source = d.source AND s.day = d.day) AS raw
+       FROM days d ORDER BY d.day`,
+  ).all<{ source: string; day: string; kept: number; parts: number; raw: number }>()
+  const held = (r: { day: string; kept: number }) => r.kept === 1 || rounds.has(r.day)
+  const rawCutoff = addDays(today, -RAW_DAYS)
+  const cutoff = addDays(today, -RETENTION_DAYS)
+  const deleted: string[] = []
+  const rawDropped: string[] = []
+  let total = days.results.reduce((a, r) => a + r.raw, 0)
+  for (const r of days.results) {
+    if (r.day < cutoff && !held(r)) {
+      await env.DB.batch([
+        env.DB.prepare('DELETE FROM snapshots WHERE source = ? AND day = ?').bind(r.source, r.day),
+        env.DB.prepare('DELETE FROM trip_times WHERE source = ? AND day = ?').bind(r.source, r.day),
+        env.DB.prepare('DELETE FROM days WHERE source = ? AND day = ?').bind(r.source, r.day),
+      ])
+      total -= r.raw
+      deleted.push(r.day)
+      continue
+    }
+    if (!r.raw || r.day === today) continue
+    if (held(r) && !r.parts) continue
+    if (r.day < rawCutoff || total > MAX_SNAPSHOT_BYTES) {
+      await dropRaw(env, r.source, r.day)
+      total -= r.raw
+      rawDropped.push(r.day)
+    }
   }
-  return deleted
+  return { deleted, rawDropped }
 }
