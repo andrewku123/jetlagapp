@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MapView from '../components/MapView'
 import QuestionForm from '../components/QuestionForm'
 import { askGroupCounts } from '../data/questions'
@@ -584,6 +584,7 @@ function RoundView({
   const rows = useMemo(
     () =>
       [
+        ...(setup.endgameStartAt !== undefined ? [{ at: setup.endgameStartAt, endgame: true as const }] : []),
         ...events.map((ev, i) => ({ at: ev.at, ev, i })),
         ...curses.map((c) => ({ at: c.startAt, curse: c })),
       ]
@@ -598,7 +599,7 @@ function RoundView({
           } else out.push(r)
           return out
         }, []),
-    [events, curses],
+    [events, curses, setup.endgameStartAt],
   )
 
   const first = events[0]?.at ?? round.savedAt
@@ -606,11 +607,13 @@ function RoundView({
   const [t, setT] = useState(initial.t ?? last)
   useEffect(() => writeHash({ round: round.id, t: String(t), tab }), [round.id, t, tab])
   // Prev/Next stop at every timeline row that can change the count: each
-  // question and each run of hand cross-outs (or put-backs), not curses.
+  // question, each run of hand cross-outs (or put-backs) and the endgame
+  // start (listed before a question asked at the same moment), not curses.
   const steps = useMemo(
     () =>
       rows.flatMap((r): Step[] => {
         if ('curse' in r) return []
+        if ('endgame' in r) return [{ at: r.at, endgame: true }]
         if ('ev' in r) return [{ at: r.ev.at, before: r.ev.before, left: r.ev.left, ev: r.ev, count: 1 }]
         const a = r.group[0].ev
         const z = r.group[r.group.length - 1].ev
@@ -620,13 +623,56 @@ function RoundView({
   )
   const step = steps.reduce((k, e, i) => (e.at <= t ? i : k), -1)
   const cur = step >= 0 ? steps[step] : null
-  const go = (i: number) => setT(i < 0 ? first - 1 : steps[Math.min(i, steps.length - 1)].at)
+  // Prev/Next scroll the list so the highlighted row is in view; scrolling by
+  // hand afterwards is left alone.
+  const panelRef = useRef<HTMLDivElement>(null)
+  const follow = useRef(false)
+  const go = (i: number) => {
+    follow.current = true
+    setT(i < 0 ? Math.min(first, steps[0]?.at ?? first) - 1 : steps[Math.min(i, steps.length - 1)].at)
+  }
+  useEffect(() => {
+    if (!follow.current) return
+    follow.current = false
+    const panel = panelRef.current
+    if (!panel) return
+    const row = panel.querySelector<HTMLElement>('.review-timeline > .review-on')
+    let top = 0
+    if (row) {
+      const pr = panel.getBoundingClientRect()
+      const rr = row.getBoundingClientRect()
+      top = panel.scrollTop + rr.top - pr.top - (panel.clientHeight - rr.height) / 2
+    }
+    panel.scrollTo({ top, behavior: 'smooth' })
+  }, [t])
   const remaining = useMemo(() => remainingAt(base, game, questions, t), [base, game, questions, t])
   const eliminated = useMemo(() => {
     const keep = new Set(remaining.map((s) => s.id))
     return base.filter((s) => !keep.has(s.id))
   }, [base, remaining])
-  const records = useMemo(() => questions.filter((q) => q.createdAt <= t).map(asActive), [questions, t])
+  // Past the endgame start the map shows the endgame board, like the game does:
+  // one station's hiding zone, with endgame questions shaded inside it (no
+  // stripes). The station is the hider's (Setup), else the one the board locked
+  // endgame onto, else the only one left.
+  const inEndgame = setup.endgameStartAt !== undefined && t >= setup.endgameStartAt
+  const endgameStation = useMemo(() => {
+    if (!inEndgame) return null
+    const id = setup.hiderStation ?? game.endgame ?? (remaining.length === 1 ? remaining[0].id : null)
+    return (id && STATIONS.find((s) => s.id === id)) || null
+  }, [inEndgame, setup.hiderStation, game.endgame, remaining])
+  // the endgame start falls after `at` and the replay has reached it (its row is the current one)
+  const endgameSince = (at: number) => setup.endgameStartAt !== undefined && setup.endgameStartAt > at && setup.endgameStartAt <= t
+  const records = useMemo(
+    () =>
+      questions
+        .filter((q) => q.createdAt <= t)
+        .map((q) => {
+          const rec = asActive(q)
+          const endgame = setup.endgameStartAt !== undefined && q.createdAt >= setup.endgameStartAt
+          return endgame === !!rec.endgame ? rec : { ...rec, endgame }
+        }),
+    [questions, t, setup.endgameStartAt],
+  )
   const manualAt = useMemo(
     () =>
       new Set(
@@ -671,8 +717,8 @@ function RoundView({
         <div className="mapwrap">
           <MapView
             viewResetKey={0}
-            remaining={remaining}
-            eliminated={eliminated}
+            remaining={endgameStation ? [endgameStation] : remaining}
+            eliminated={endgameStation ? base.filter((s) => s.id !== endgameStation.id) : eliminated}
             showEliminated
             satellite={false}
             starred={new Set()}
@@ -691,7 +737,7 @@ function RoundView({
             onUpdateAnnotation={noop}
             onMovePoint={noop}
             onClearAnnotations={noop}
-            endgameStation={null}
+            endgameStation={endgameStation}
             hidingRadiusMi={hidingRadiusMi(game.gameSize, game.zoneCurses)}
             stripes
             focusTarget={null}
@@ -712,7 +758,7 @@ function RoundView({
               ‹ Prev
             </button>
             <div className="review-now">
-              {cur ? (
+              {cur && !cur.endgame ? (
                 <>
                   <span className="hint">
                     {step + 1} of {steps.length} · {clock(cur.at)} · {cur.before === cur.left ? `${cur.left} left` : `${cur.before} → ${cur.left} left`}
@@ -722,6 +768,13 @@ function RoundView({
                       ? describeRecord(cur.ev.record, game.units)
                       : `${cur.ev.kind === 'out' ? 'Crossed out' : 'Put back'} ${cur.count > 1 ? `${cur.count} stations` : (NAME.get(cur.ev.stationId) ?? cur.ev.stationId)}`}
                   </div>
+                </>
+              ) : cur ? (
+                <>
+                  <span className="hint">
+                    {step + 1} of {steps.length} · {clock(cur.at)} · {remaining.length} left
+                  </span>
+                  <div>Endgame started{endgameStation ? `: ${endgameStation.name}` : ''}</div>
                 </>
               ) : (
                 <span className="hint">{steps.length ? 'Start, before anything was logged' : 'Nothing logged'}</span>
@@ -740,26 +793,22 @@ function RoundView({
             ))}
           </nav>
           {tab === 'timeline' && (
-            <div className="panel">
-              <p className="hint">
-                Move ranks (#X of N, minutes slower than best) aren't in yet. Each question shows the fastest transit time
-                from the previous question's spot, timed from when its answer came in (or when it was asked, if you left before the answer or asked from a train) to when the next question was asked. Tap a row to replay the map to that moment.
-              </p>
+            <div className="panel" ref={panelRef}>
               {standIn && (
                 <p className="hint">
                   This game day isn't in the saved timetable, so times use the published schedule for {standIn} (same
                   weekday).
                 </p>
               )}
-              <p className="hint">
-                {liveState.status === 'ok'
-                  ? `Train times: the recorder's real times for ${liveState.matched + liveState.added} trains this day (${liveState.added} not in the published schedule); the published timetable for any train it didn't catch.`
-                  : liveState.status === 'loading'
-                    ? 'Loading the recorder\'s real train times…'
+              {liveState.status !== 'ok' && (
+                <p className="hint">
+                  {liveState.status === 'loading'
+                    ? "Loading the recorder's real train times…"
                     : liveState.status === 'error'
-                      ? "Couldn't reach the recorder, so train times are the published timetable."
-                      : 'The recorder has no train times for this round, so train times are the published timetable.'}
-              </p>
+                    ? "Couldn't reach the recorder, so train times are the published timetable."
+                    : 'The recorder has no train times for this round, so train times are the published timetable.'}
+                </p>
+              )}
               {events.length === 0 && <p className="hint">Nothing was logged in this round.</p>}
               <ul className="qlist review-timeline">
                 {rows.map((r) =>
@@ -768,9 +817,16 @@ function RoundView({
                       key={`g-${r.group[0].i}`}
                       group={r.group}
                       couldReach={couldReach}
-                      on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t}
+                      on={r.group[0].ev.at <= t && (events[r.group[r.group.length - 1].i + 1]?.at ?? Infinity) > t && !endgameSince(r.group[0].ev.at)}
                       onPick={() => setT(r.group[r.group.length - 1].ev.at)}
                     />
+                  ) : 'endgame' in r ? (
+                    <li key="endgame" className={inEndgame && (events.find((e) => e.at > r.at)?.at ?? Infinity) > t ? 'review-on' : ''} onClick={() => setT(r.at)}>
+                      <div className="qtext">
+                        <span className="review-time">{clock(r.at)}</span> Endgame started{endgameStation ? `: ${endgameStation.name}` : ''}
+                        <span className="tag">endgame</span>
+                      </div>
+                    </li>
                   ) : 'curse' in r ? (
                     <CurseRow key={`c-${r.curse.id}`} curse={r.curse} trips={trips.get(r.curse.id)} on={r.curse.startAt <= t && r.curse.endAt > t} onPick={() => setT(Math.min(Math.max(r.curse.startAt, first), last))} />
                   ) : (
@@ -783,7 +839,7 @@ function RoundView({
                       randomized={r.ev.kind === 'question' && randomized.has(r.ev.record.id)}
                       reachable={couldReach(r.ev)}
                       units={game.units}
-                      on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t}
+                      on={r.ev.at <= t && (events[r.i + 1]?.at ?? Infinity) > t && !endgameSince(r.ev.at)}
                       onPick={() => setT(r.ev.at)}
                     />
                   ),
@@ -809,12 +865,10 @@ function RoundView({
                 <label>Exact start</label>
                 <SpotInput value={setup.startSpot} onChange={(v) => edit({ startSpot: v })} />
               </div>
-              <p className="hint">Optional: paste the lat, lon where the last hider was found. The hider reach check runs from there instead of the start station.</p>
               <div className="row">
                 <label>Hider's station</label>
                 <StationSelect value={setup.hiderStation} options={stationOptions} onChange={(v) => edit({ hiderStation: v })} />
               </div>
-              <p className="hint">Only used to show which answers kept the hider's station; never in scoring.</p>
               <div className="row">
                 <label>Hider cutoff (min)</label>
                 <input
@@ -826,14 +880,13 @@ function RoundView({
               </div>
               <p className="hint">
                 {reach
-                  ? `Best case for the hider (3 m/s run in a straight line, instant transfers within 200 m, no wait to board), leaving at ${clock(reach.leave)}: ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min. Hand cross-outs of these made before the first question are tagged "hider could reach it".`
+                  ? `Hider could reach ${base.filter((b) => reach.ids.has(b.id)).length} of ${base.length} stations in ${cutoffMin} min, leaving at ${clock(reach.leave)}.`
                   : 'Set seekers released and the start station (or exact start) to check hand cross-outs against where the hider could have got to.'}
               </p>
               <div className="row">
                 <label>Endgame started</label>
                 <input type="datetime-local" value={toLocalInput(setup.endgameStartAt)} onChange={(e) => edit({ endgameStartAt: fromLocalInput(e.target.value) })} />
               </div>
-              <p className="hint">Questions from this time on are endgame: their eliminations still count, but they aren't ranked.</p>
               <div className="row">
                 <label>Hider found</label>
                 <input type="datetime-local" value={toLocalInput(setup.foundAt)} onChange={(e) => edit({ foundAt: fromLocalInput(e.target.value) })} />
@@ -847,7 +900,6 @@ function RoundView({
           )}
           {tab === 'cleanup' && (
             <div className="panel">
-              <p className="hint">Untick records the review should skip. Tick "asked on a train" when the seekers asked while riding, so travel counts from the nearest station. Tick "left before the answer" when you moved on right after asking: the next trip then starts at the ask time (always so for "asked on a train"). Tick "randomized by hider" when the hider swapped the question: its eliminations count, but it isn't ranked. "Asked" is when the question went out; unless you set it, it's assumed one answer window before it was logged (5 min; photos 10, or 20 in a large game). For a thermometer, set "Started" to when you left its start pin: the trip there and the thermometer ride are then ranked separately. Fix "logged" if you logged a question late; its eliminations then apply from the new time. Clearing a time puts back the default. This only changes the review, never the saved game.</p>
               <AddQuestion
                 game={game}
                 date={setup.gameDate ?? pacificTime(round.savedAt).date}
@@ -1078,8 +1130,8 @@ function StationSelect({ value, options, onChange }: { value?: string; options: 
 }
 
 type EventRow = { at: number; ev: TimelineEvent; i: number }
-type Step = { at: number; before: number; left: number; ev: TimelineEvent; count: number }
-type Row = EventRow | { at: number; curse: ReviewCurse } | { at: number; group: EventRow[] }
+type Step = { at: number; endgame: true } | { at: number; endgame?: false; before: number; left: number; ev: TimelineEvent; count: number }
+type Row = EventRow | { at: number; curse: ReviewCurse } | { at: number; group: EventRow[] } | { at: number; endgame: true }
 
 function TimelineRow({
   ev,
@@ -1353,11 +1405,6 @@ function CurseEditor({
   return (
     <div className="review-curses">
       <h3>Curses</h3>
-      <p className="hint">
-        The window between cast and cleared is curse time: nothing in it is ranked. With where it was cleared, the trip
-        from there to the next question is ranked again. Places where it could be cleared are optional; with them, the
-        trip is checked against the fastest one. Hindsight places are only a side note.
-      </p>
       {curses.map((c, i) => (
         <div key={c.id} className="review-curse">
           <div className="row">
@@ -1380,7 +1427,6 @@ function CurseEditor({
             <label>Or exact spot</label>
             <SpotInput value={c.clearSpot} onChange={(v) => set(c.id, { clearSpot: v })} />
           </div>
-          <p className="hint">Paste "lat, lon" if it wasn't cleared at a station; it wins over the station.</p>
           <div className="row">
             <label>Seekers were at</label>
             <StationSelect value={c.fromStation} options={options} onChange={(v) => set(c.id, { fromStation: v })} />
