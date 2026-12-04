@@ -32,9 +32,12 @@ const STATIONS = stationsData as Station[]
 const NAME = new Map(STATIONS.map((s) => [s.id, s.name]))
 const noop = () => {}
 
+// Where the seekers were when they asked. A thermometer is asked at its end
+// point, after walking from its start.
 function spotOf(q: QuestionRecord): LatLng | null {
-  const lat = Number(q.params.fromLat ?? q.params.lat)
-  const lon = Number(q.params.fromLon ?? q.params.lon)
+  const end = q.kind === 'thermometer'
+  const lat = Number(end ? q.params.toLat : (q.params.fromLat ?? q.params.lat))
+  const lon = Number(end ? q.params.toLon : (q.params.fromLon ?? q.params.lon))
   return Number.isFinite(lat) && Number.isFinite(lon) && (lat !== 0 || lon !== 0) ? { lat, lon } : null
 }
 
@@ -776,11 +779,13 @@ function GroupRow({ group, on, onPick }: { group: EventRow[]; on: boolean; onPic
     <li className={on ? 'review-on' : ''}>
       <details className="review-group">
         <summary onClick={onPick}>
-          <span className="review-time">
-            {clock(a.at)}
-            {clock(z.at) !== clock(a.at) && `–${clock(z.at)}`}
-          </span>{' '}
-          {verb} {group.length} stations
+          <div className="qtext">
+            <span className="review-time">
+              {clock(a.at)}
+              {clock(z.at) !== clock(a.at) && `–${clock(z.at)}`}
+            </span>{' '}
+            {verb} {group.length} stations
+          </div>
           <div className="qreward">
             {a.before} → {z.left} left
             {group.some((g) => g.ev.keptHider === false) && <span className="tag veto">ruled out hider's station</span>}

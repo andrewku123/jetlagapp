@@ -569,10 +569,10 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 .review-timeline li.review-on { outline: 1px solid var(--accent); }
 .review-group summary { cursor: pointer; list-style: none; }
 .review-group summary::-webkit-details-marker { display: none; }
-.review-group summary::after { content: ' ▸'; color: var(--muted); }
-.review-group[open] summary::after { content: ' ▾'; }
-.review-group ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); }
-.review-group ul li { cursor: default; padding: 1px 0; }
+.review-group .qtext::after { content: ' ▸'; color: var(--muted); }
+.review-group[open] .qtext::after { content: ' ▾'; }
+.review-group ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--muted); list-style: disc; }
+.review-timeline .review-group li { border: none; outline: none; border-radius: 0; margin: 0; padding: 1px 0; cursor: default; }
 .review-time { color: var(--muted); font-variant-numeric: tabular-nums; }
 .review-curses { margin: 12px 0; border-top: 1px solid #333; padding-top: 8px; }
 .review-curses h3 { font-size: 14px; margin: 4px 0; }
