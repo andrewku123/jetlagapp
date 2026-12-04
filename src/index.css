@@ -320,7 +320,12 @@ button.primary { background: var(--accent); border-color: var(--accent); color: 
 
 .sortbar { display: flex; align-items: center; gap: 7px; margin: 6px 0 4px; }
 .sortbar label { font-size: 12px; color: var(--muted); }
-.sortbar select { font-size: 12px; padding: 3px 6px; }
+.sortbar select {
+  appearance: none; -webkit-appearance: none; cursor: pointer;
+  background: var(--panel2) var(--chevron) no-repeat right 8px center;
+  color: var(--text); border: 1px solid var(--line); border-radius: 6px;
+  font: inherit; font-size: 12px; padding: 4px 26px 4px 8px;
+}
 .searchbar { position: relative; margin: 0 0 6px; }
 .search-input-wrap { position: relative; }
 .suspect-search {
