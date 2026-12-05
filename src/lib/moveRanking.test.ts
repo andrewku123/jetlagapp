@@ -67,6 +67,9 @@ describe('move ranking', () => {
     expect(r.top.where).toBe('mid')
     const withThermo = rankMove(radar(0.25, 30), 0, here, line, line, new Map(), MINUTES_PER_MILE, [mid(0)], here)!
     expect(withThermo.of).toBe(r.of + 1)
+    const twice = rankMove(radar(0.25, 30), 0, here, line, line, new Map(), MINUTES_PER_MILE, [mid(0), { ...mid(5), key: 'test-mid-2' }])!
+    expect(twice.of).toBe(r.of)
+    expect(twice.top.minutes).toBe(0)
     const late = rankMove(radar(0.25, 30), 0, here, line, line, new Map(), MINUTES_PER_MILE, [mid(REACH_MINUTES + 1)])!
     expect(late.of).toBe(1)
   })

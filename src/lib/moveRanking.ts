@@ -335,26 +335,34 @@ export function rankMove(
   const bits = bitsOf(sides)
   const score = MINUTES_PER_BIT * bits - minutes - pace * meanMiles(spot, believed)
   let best: { score: number; t?: Template; c?: Spot; away: number } = { score, away: 0 }
-  let better = 0
-  let of = 1
   const all: Spot[] = []
   for (const c of spots) {
     const m = toStation.get(c.id)
     if (m !== undefined && m <= within) all.push({ at: c, minutes: m, where: c.name, key: c.id, station: c })
   }
   all.push(...extra.filter((c) => c.minutes <= within))
+  // One choice per question type and split: the same split from nearby spots
+  // counts once, at its best spot; moves that rule nothing out don't count.
+  const choices = new Map<string, number>()
   for (const c of all) {
     const away = pace * meanMiles(c.at, believed)
     const ts = templates(c)
     const th = from && thermometer(from, c)
     if (th) ts.push(th)
     for (const t of ts) {
-      const v = MINUTES_PER_BIT * bitsOf(believed.map(t.side)) - c.minutes - away
-      of++
-      if (v > score + 0.5) better++
+      const split = believed.map(t.side)
+      const b = bitsOf(split)
+      if (b <= 0) continue
+      const v = MINUTES_PER_BIT * b - c.minutes - away
+      const key = `${t.q.kind}|${split.join(',')}`
+      const prev = choices.get(key)
+      if (prev === undefined || v > prev) choices.set(key, v)
       if (v > best.score) best = { score: v, t, c, away }
     }
   }
+  let better = 0
+  for (const v of choices.values()) if (v > score + 0.5) better++
+  const of = choices.size + 1
   const mine = option('the move they made', undefined, minutes, believed, sides, pace * meanMiles(spot, believed))
   return {
     rank: better + 1,
