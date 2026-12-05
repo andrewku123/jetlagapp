@@ -1,4 +1,4 @@
-import type { GameState, LatLng, QuestionRecord } from '../types'
+import type { DayType, GameState, LatLng, QuestionRecord } from '../types'
 import type { ReviewCurse } from './reviewCurses'
 import { ACTIVE_REGION_ID } from '../data/regions'
 import { BUILD_ID } from './version'
@@ -115,6 +115,7 @@ export async function flushUploads(
 // round is on the Worker, with PUT /rounds/<id> so every phone sees the same.
 export interface ReviewSetup {
   gameDate?: string // YYYY-MM-DD
+  dayType?: DayType // weekday/weekend service; unset follows the game date (or a Weekend the game saved)
   startAt?: number // unix ms, seekers released
   startStation?: string
   startSpot?: LatLng // exact hider start (where the last hider was found); else the start station
