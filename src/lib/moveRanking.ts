@@ -18,7 +18,8 @@ import { RADAR_OPTIONS, THERMOMETER_OPTIONS } from '../data/questions'
 // off (paceFrom), so getting closer counts. The real
 // move is ranked against every question the app can score from every station
 // they could have gone to instead.
-export const MINUTES_PER_BIT = 12
+export const MINUTES_PER_BIT = 18 // measured: 11/29 games averaged ~18 min per question before endgame (13 gaps, 235 min)
+export const VETO_MINUTES = MINUTES_PER_BIT // re-asking a question the hider already vetoed
 export const MINUTES_PER_MILE = 6 // pace when the timetable can't give one
 export const REACH_MINUTES = 60 // alternatives: every spot reachable this soon after setting off, waits for trains included
 
@@ -45,6 +46,12 @@ const RANKABLE: ReadonlySet<QuestionKind> = new Set<QuestionKind>([
 export const rankable = (q: QuestionRecord) => RANKABLE.has(q.kind) && q.eliminates && !q.curse && !q.vetoed
 
 // Expected bits from splitting `n` equally likely stations into groups.
+// What makes two asks the same question for a veto: its kind and size or
+// category (radar radius, thermometer distance, place type, border feature).
+export function questionKey(kind: QuestionKind, params: Record<string, unknown>): string {
+  return `${kind}:${String(params.radiusMiles ?? params.distanceMiles ?? params.poiCat ?? params.feature ?? '')}`
+}
+
 export function bitsOf(sides: ArrayLike<number | string | boolean>): number {
   const n = sides.length
   if (n < 2) return 0
@@ -272,7 +279,7 @@ export interface MoveRank {
   top: MoveOption // the best-scoring move (theirs when rank is 1)
 }
 
-// One move's score, broken down: 12 min per bit − trip − pace × average miles left.
+// One move's score, broken down: MINUTES_PER_BIT per bit − trip − pace × average miles left.
 export interface MoveOption {
   label: string
   where?: string // where the candidate is asked (a thermometer's end); none for the move they made
@@ -282,6 +289,7 @@ export interface MoveOption {
   bits: number
   expectLeft: number // stations left on average once answered
   away: number // pace × average miles to the stations still possible
+  veto: number // minutes charged for re-asking a question the hider vetoed earlier
   score: number
   sides: Record<string, number | string | boolean> // believed station id -> which answer it gives
 }
@@ -297,7 +305,7 @@ export function expectedLeft(sides: ArrayLike<number | string | boolean>): numbe
   return sq / n
 }
 
-function option(label: string, spot: Spot | undefined, minutes: number, believed: Station[], sides: (number | string | boolean)[], away: number, question?: AltQuestion): MoveOption {
+function option(label: string, spot: Spot | undefined, minutes: number, believed: Station[], sides: (number | string | boolean)[], away: number, veto: number, question?: AltQuestion): MoveOption {
   const bits = bitsOf(sides)
   return {
     label,
@@ -308,7 +316,8 @@ function option(label: string, spot: Spot | undefined, minutes: number, believed
     bits,
     expectLeft: expectedLeft(sides),
     away,
-    score: MINUTES_PER_BIT * bits - minutes - away,
+    veto,
+    score: MINUTES_PER_BIT * bits - minutes - away - veto,
     sides: Object.fromEntries(believed.map((s, i) => [s.id, sides[i]])),
   }
 }
@@ -328,13 +337,16 @@ export function rankMove(
   extra: Spot[] = [],
   from?: LatLng,
   within = REACH_MINUTES,
+  vetoed: ReadonlySet<string> = new Set(),
 ): MoveRank | null {
   if (believed.length < 2) return null
   const sides = recordSides(q, believed)
   if (!sides) return null
   const bits = bitsOf(sides)
-  const score = MINUTES_PER_BIT * bits - minutes - pace * meanMiles(spot, believed)
-  let best: { score: number; t?: Template; c?: Spot; away: number } = { score, away: 0 }
+  const vetoOf = (kind: QuestionKind, params: Record<string, unknown>) => (vetoed.has(questionKey(kind, params)) ? VETO_MINUTES : 0)
+  const myVeto = vetoOf(q.kind, q.params)
+  const score = MINUTES_PER_BIT * bits - minutes - pace * meanMiles(spot, believed) - myVeto
+  let best: { score: number; t?: Template; c?: Spot; away: number; veto: number } = { score, away: 0, veto: 0 }
   const all: Spot[] = []
   for (const c of spots) {
     const m = toStation.get(c.id)
@@ -353,17 +365,18 @@ export function rankMove(
       const split = believed.map(t.side)
       const b = bitsOf(split)
       if (b <= 0) continue
-      const v = MINUTES_PER_BIT * b - c.minutes - away
+      const veto = vetoOf(t.q.kind, t.q.params)
+      const v = MINUTES_PER_BIT * b - c.minutes - away - veto
       const key = `${t.q.kind}|${split.join(',')}`
       const prev = choices.get(key)
       if (prev === undefined || v > prev) choices.set(key, v)
-      if (v > best.score) best = { score: v, t, c, away }
+      if (v > best.score) best = { score: v, t, c, away, veto }
     }
   }
   let better = 0
   for (const v of choices.values()) if (v > score + 0.5) better++
   const of = choices.size + 1
-  const mine = option('the move they made', undefined, minutes, believed, sides, pace * meanMiles(spot, believed))
+  const mine = option('the move they made', undefined, minutes, believed, sides, pace * meanMiles(spot, believed), myVeto)
   return {
     rank: better + 1,
     of,
@@ -372,6 +385,6 @@ export function rankMove(
     pace,
     left: believed.length,
     mine,
-    top: best.t && best.c && better > 0 ? option(best.t.label, best.c, best.c.minutes, believed, believed.map(best.t.side), best.away, best.t.q) : mine,
+    top: best.t && best.c && better > 0 ? option(best.t.label, best.c, best.c.minutes, believed, believed.map(best.t.side), best.away, best.veto, best.t.q) : mine,
   }
 }

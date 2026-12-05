@@ -32,7 +32,7 @@ import { arrivalAt, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificT
 import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
 import { groupPassword } from '../lib/gate'
-import { MINUTES_PER_BIT, minutesToStations, offStationSpots, paceFrom, rankable, rankMove, type MoveRank } from '../lib/moveRanking'
+import { MINUTES_PER_BIT, minutesToStations, offStationSpots, paceFrom, questionKey, rankable, rankMove, REACH_MINUTES, type MoveRank } from '../lib/moveRanking'
 import type { DayType, GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -278,6 +278,7 @@ function moveRanks(
   asked: Map<string, number>,
   live: LiveDay | null,
   askedFrom: Record<string, LatLng>,
+  vetoes: QuestionRecord[],
 ): Map<string, MoveRank> {
   const out = new Map<string, MoveRank>()
   const day = timetables(net, live)
@@ -293,8 +294,10 @@ function moveRanks(
     const minutes = legs.reduce((m, l) => m + l.fastest, 0)
     const toStation = minutesToStations(tt, tr.from, sec, tr.aboard)
     const extra = offStationSpots(tt, tr.from, sec, tr.aboard, STATIONS, toStation)
-    const believed = believedAt(Math.max(tr.leaveAt, (asked.get(q.id) ?? q.createdAt) - 1))
-    const r = rankMove(q, minutes, spot, believed, STATIONS, toStation, paceFrom(tr.from, STATIONS, toStation), extra, tr.from)
+    const at = asked.get(q.id) ?? q.createdAt
+    const believed = believedAt(Math.max(tr.leaveAt, at - 1))
+    const vetoed = new Set(vetoes.filter((v) => (asked.get(v.id) ?? v.createdAt) < at).map((v) => questionKey(v.kind, v.params)))
+    const r = rankMove(q, minutes, spot, believed, STATIONS, toStation, paceFrom(tr.from, STATIONS, toStation), extra, tr.from, REACH_MINUTES, vetoed)
     if (r) out.set(q.id, r)
   }
   return out
@@ -612,10 +615,19 @@ function RoundView({
     () => (net && net !== 'none' ? travelBetweenQuestions(net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live, seekerStart, askedFrom) : new Map<string, Travel>()),
     [net, questions, curses, onTrain, askAt, setup.endgameStartAt, randomized, leftEarly, setup.startedAt, live, seekerStart, askedFrom],
   )
-  const ranks = useMemo(
-    () => (net && net !== 'none' ? moveRanks(net, questions, travel, (at) => remainingAt(base, game, questions, at), askAt, live, askedFrom) : new Map<string, MoveRank>()),
+  // Ranking takes seconds, so it waits for Done instead of re-running on each edit.
+  const rankInputs = useMemo(
+    () => ({ net, questions, travel, base, game, askAt, live, askedFrom }),
     [net, questions, travel, base, game, askAt, live, askedFrom],
   )
+  const [rankedFor, setRankedFor] = useState<typeof rankInputs | null>(editing ? null : rankInputs)
+  if (!editing && rankedFor !== rankInputs) setRankedFor(rankInputs)
+  const ranks = useMemo(() => {
+    const r = rankedFor
+    return r?.net && r.net !== 'none'
+      ? moveRanks(r.net, r.questions, r.travel, (at) => remainingAt(r.base, r.game, r.questions, at), r.askAt, r.live, r.askedFrom, r.game.questions.filter((v) => v.vetoed))
+      : new Map<string, MoveRank>()
+  }, [rankedFor])
   const cursed = useMemo(
     () => cursedQuestions(questions, curses, askAt, leftEarly, onTrain, setup.startedAt ?? {}, setup.startAt),
     [questions, curses, askAt, leftEarly, onTrain, setup.startedAt, setup.startAt],
@@ -1412,6 +1424,12 @@ function MoveCompare({ rank, text, from, showAlt, onShowAlt }: { rank: MoveRank;
             <th>Distance</th>
             {cols.map((o, i) => <td key={i}>{min(-o.away)}</td>)}
           </tr>
+          {cols.some((o) => o.veto) && (
+            <tr>
+              <th>Vetoed earlier</th>
+              {cols.map((o, i) => <td key={i}>{o.veto ? min(-o.veto) : '–'}</td>)}
+            </tr>
+          )}
           <tr>
             <th>Score</th>
             {cols.map((o, i) => <td key={i}><strong>{min(o.score)}</strong></td>)}
