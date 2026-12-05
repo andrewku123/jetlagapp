@@ -388,3 +388,36 @@ export function rankMove(
     top: best.t && best.c && better > 0 ? option(best.t.label, best.c, best.c.minutes, believed, believed.map(best.t.side), best.away, best.veto, best.t.q) : mine,
   }
 }
+
+// The round at a glance, over its ranked moves (Map insertion order = ask order).
+export interface RoundScore {
+  moves: number
+  lost: number // minutes behind the top moves, summed
+  matched: number // moves that were the top move
+  bits: number // information their questions gave, summed
+  topBits: number // what the top moves would have given
+  questionsSooner: number // topBits − bits, in their questions' average bits
+  highest: { id: string; rank: MoveRank } // best share of moves beaten
+  costliest: { id: string; rank: MoveRank } | null // most minutes lost, if any
+}
+
+export function roundScore(ranks: Map<string, MoveRank>): RoundScore | null {
+  const all = [...ranks].map(([id, rank]) => ({ id, rank }))
+  if (!all.length) return null
+  const sum = (f: (r: MoveRank) => number) => all.reduce((s, x) => s + f(x.rank), 0)
+  const bits = sum((r) => r.mine.bits)
+  const topBits = sum((r) => r.top.bits)
+  const share = (r: MoveRank) => r.rank / r.of
+  const highest = all.reduce((a, b) => (share(b.rank) < share(a.rank) || (share(b.rank) === share(a.rank) && b.rank.lost < a.rank.lost) ? b : a))
+  const costliest = all.reduce((a, b) => (b.rank.lost > a.rank.lost ? b : a))
+  return {
+    moves: all.length,
+    lost: sum((r) => r.lost),
+    matched: all.filter((x) => x.rank.rank === 1).length,
+    bits,
+    topBits,
+    questionsSooner: bits > 0 ? Math.max(0, topBits - bits) / (bits / all.length) : 0,
+    highest,
+    costliest: costliest.rank.lost > 0 ? costliest : null,
+  }
+}

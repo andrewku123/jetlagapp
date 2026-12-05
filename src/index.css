@@ -622,6 +622,13 @@ span.station-chip-name { padding: 6px 4px 6px 10px; font-size: 13px; }
 .review-compare th, .review-compare td { text-align: left; padding: 2px 6px 2px 0; vertical-align: top; }
 .review-compare tbody th { color: var(--muted, #9ca3af); font-weight: normal; white-space: nowrap; }
 .review-compare-btns { margin-top: 6px; }
+.review-score { margin: 0 0 10px; padding: 10px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel2); font-size: 13px; }
+.review-score-head { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; margin-bottom: 8px; }
+.review-score-tiles { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; margin-bottom: 8px; }
+.review-score-tiles > div { display: flex; flex-direction: column; gap: 2px; padding: 6px 8px; border-radius: 8px; background: var(--panel); }
+.review-score-tiles strong { font-size: 18px; }
+.review-score-move { display: flex; flex-direction: column; gap: 1px; width: 100%; text-align: left; padding: 6px 8px; margin-top: 4px; border: 1px solid var(--line); border-radius: 8px; background: var(--panel); color: var(--text); cursor: pointer; font: inherit; }
+.review-score-move:hover { border-color: var(--muted, #9ca3af); }
 .review-step button {
   flex: none; width: 76px; padding: 8px 0; border-radius: 8px; cursor: pointer;
   background: var(--panel2); color: var(--text); border: 1px solid var(--line); font-weight: 600;

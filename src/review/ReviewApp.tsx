@@ -32,7 +32,7 @@ import { arrivalAt, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificT
 import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
 import { groupPassword } from '../lib/gate'
-import { MINUTES_PER_BIT, minutesToStations, offStationSpots, paceFrom, questionKey, rankable, rankMove, REACH_MINUTES, type MoveRank } from '../lib/moveRanking'
+import { MINUTES_PER_BIT, minutesToStations, offStationSpots, paceFrom, questionKey, rankable, rankMove, REACH_MINUTES, roundScore, type MoveRank } from '../lib/moveRanking'
 import type { DayType, GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
@@ -919,6 +919,18 @@ function RoundView({
           )}
           {!editing && (
             <div className="panel" ref={panelRef}>
+              <Scorecard
+                ranks={ranks}
+                questions={questions}
+                endgameAt={setup.endgameStartAt}
+                units={game.units}
+                onPick={(id) => {
+                  const ev = events.find((e) => e.kind === 'question' && e.record.id === id)
+                  if (!ev) return
+                  follow.current = true
+                  setT(ev.at)
+                }}
+              />
               {reachToggle(`Ring the ${reachCount} stations the hider could reach in ${cutoffMin} min`, 'chk reach-chk')}
               {standIn && (
                 <p className="hint">
@@ -1373,6 +1385,75 @@ function TimelineRow({
         </div>
       )}
     </li>
+  )
+}
+
+// The round at a glance: what the ranked moves cost, and the two to look at first.
+function Scorecard({
+  ranks,
+  questions,
+  endgameAt,
+  units,
+  onPick,
+}: {
+  ranks: Map<string, MoveRank>
+  questions: QuestionRecord[]
+  endgameAt?: number
+  units: 'imperial' | 'metric'
+  onPick: (id: string) => void
+}) {
+  const score = useMemo(() => roundScore(ranks), [ranks])
+  if (!score) return null
+  const byId = new Map(questions.map((q) => [q.id, q]))
+  const unranked = questions.filter((q) => !q.vetoed && !ranks.has(q.id) && (endgameAt === undefined || q.createdAt < endgameAt)).length
+  const sooner = score.questionsSooner
+  const move = (label: string, pick: { id: string; rank: MoveRank }, detail: string) => {
+    const q = byId.get(pick.id)
+    return (
+      <button type="button" className="review-score-move" onClick={() => onPick(pick.id)}>
+        <span className="hint">{label}</span>
+        <span>
+          {q ? `${clock(q.createdAt)} · ${describeRecord(q, units)}` : pick.id}
+        </span>
+        <span className="hint">{detail}</span>
+      </button>
+    )
+  }
+  const rankText = (r: MoveRank) => `#${r.rank.toLocaleString()} of ${r.of.toLocaleString()}${r.rank > 1 ? ` (top ${topPercent(r)})` : ''}`
+  return (
+    <div className="review-score">
+      <div className="review-score-head">
+        <strong>Round scorecard</strong>
+        <span className="hint">
+          {score.moves} ranked {score.moves === 1 ? 'move' : 'moves'}
+          {unranked > 0 && ` · ${unranked} not ranked`}
+        </span>
+      </div>
+      <div className="review-score-tiles">
+        <div title="Minutes behind the top move, summed over the ranked moves">
+          <strong>{score.lost} min</strong>
+          <span className="hint">lost in total</span>
+        </div>
+        <div>
+          <strong>
+            {score.matched} of {score.moves}
+          </strong>
+          <span className="hint">matched the top move</span>
+        </div>
+        <div title={`How much sooner the top moves would have narrowed things down, in your questions' average information. Your questions: ${score.bits.toFixed(1)} halvings · top moves: ${score.topBits.toFixed(1)}`}>
+          <strong>{sooner >= 0.5 ? `~${sooner < 10 ? sooner.toFixed(1) : Math.round(sooner)}` : '0'}</strong>
+          <span className="hint">{sooner >= 0.5 ? 'questions sooner to narrow as far' : 'top moves narrowed no faster'}</span>
+        </div>
+      </div>
+      {move('Highest ranked', score.highest, `${rankText(score.highest.rank)} · ${score.highest.rank.lost} min lost`)}
+      {score.costliest &&
+        score.costliest.id !== score.highest.id &&
+        move(
+          'Most minutes lost',
+          score.costliest,
+          `${score.costliest.rank.lost} min lost · ${rankText(score.costliest.rank)}${score.costliest.rank.top.where ? ` · top: ${score.costliest.rank.top.label} at ${score.costliest.rank.top.where}` : ''}`,
+        )}
+    </div>
   )
 }
 
