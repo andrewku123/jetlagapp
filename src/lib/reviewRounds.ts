@@ -128,6 +128,7 @@ export interface ReviewSetup {
   leftEarly?: string[] // question ids the seekers left without waiting for the answer: the next trip starts at the ask
   randomized?: string[] // question ids the hider randomized: not the seekers' choice, so not ranked
   askedAt?: Record<string, number> // question id -> ask time set in cleanup, unix ms
+  askedFrom?: Record<string, LatLng> // question id -> where it was asked, for questions that log no spot (e.g. matching line)
   loggedAt?: Record<string, number> // question id -> corrected log time set in cleanup, unix ms
   added?: QuestionRecord[] // questions logged only in cleanup (forgotten in the game)
   startedAt?: Record<string, number> // thermometer id -> when the seekers set off from its start pin, unix ms
