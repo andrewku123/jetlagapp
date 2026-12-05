@@ -32,7 +32,7 @@ import { arrivalAt, dayTimetable, earliestArrivals, hiderReach, legsTo, pacificT
 import { curseMinutes, curseOrigin, curseOver, fastestClear, parseSpot, resumeAfterCurse, type ClearTrip, type ReviewCurse } from '../lib/reviewCurses'
 import { applyLive, fetchLiveTrips, type LiveDay, type LiveStopMap } from '../lib/liveTimes'
 import { groupPassword } from '../lib/gate'
-import type { GameState, LatLng, QuestionRecord, Station } from '../types'
+import type { DayType, GameState, LatLng, QuestionRecord, Station } from '../types'
 
 const STATIONS = stationsData as Station[]
 const NAME = new Map(STATIONS.map((s) => [s.id, s.name]))
@@ -498,6 +498,13 @@ export default function ReviewApp() {
   )
 }
 
+// Until the reviewer picks one, a round played on a Saturday or Sunday reviews on
+// weekend service; a Weekend the game saved (a holiday) is kept.
+function defaultDayType(saved: DayType, date: string): DayType {
+  const day = new Date(`${date}T12:00:00Z`).getUTCDay()
+  return saved === 'we' || day === 0 || day === 6 ? 'we' : 'wd'
+}
+
 function RoundView({
   round,
   label,
@@ -523,6 +530,7 @@ function RoundView({
         excluded: round.game.questions.filter((q) => !q.active || q.vetoed).map((q) => q.id),
       },
   )
+  const gameDate = setup.gameDate ?? pacificTime(round.savedAt).date
   // The round as the review sees it, oldest question first: log times corrected
   // in cleanup replace the saved ones (the saved game is never changed).
   const game = useMemo(() => {
@@ -530,8 +538,8 @@ function RoundView({
     const questions = [...round.game.questions, ...(setup.added ?? [])]
       .map((q) => (fixed[q.id] === undefined ? q : { ...q, createdAt: fixed[q.id] }))
       .sort((a, b) => a.createdAt - b.createdAt)
-    return { ...round.game, questions }
-  }, [round.game, setup.loggedAt, setup.added])
+    return { ...round.game, questions, dayType: setup.dayType ?? defaultDayType(round.game.dayType, gameDate) }
+  }, [round.game, setup.loggedAt, setup.added, setup.dayType, gameDate])
   const [saveMsg, setSaveMsg] = useState('')
   const [showReach, setShowReach] = useState(false)
   const excluded = useMemo(() => new Set(setup.excluded ?? []), [setup.excluded])
@@ -874,7 +882,14 @@ function RoundView({
               <h2 className="review-section">Setup</h2>
               <div className="row">
                 <label>Game date</label>
-                <input type="date" value={setup.gameDate ?? pacificTime(round.savedAt).date} onChange={(e) => edit({ gameDate: e.target.value })} />
+                <input type="date" value={gameDate} onChange={(e) => edit({ gameDate: e.target.value })} />
+              </div>
+              <div className="row">
+                <label>Service</label>
+                <div className="seg">
+                  <button className={game.dayType === 'wd' ? 'on' : ''} onClick={() => edit({ dayType: 'wd' })}>Weekday</button>
+                  <button className={game.dayType === 'we' ? 'on' : ''} onClick={() => edit({ dayType: 'we' })}>Weekend</button>
+                </div>
               </div>
               <div className="row">
                 <label>Seekers released</label>
@@ -923,7 +938,7 @@ function RoundView({
               <h2 className="review-section">Cleanup</h2>
               <AddQuestion
                 game={game}
-                date={setup.gameDate ?? pacificTime(round.savedAt).date}
+                date={gameDate}
                 options={stationOptions}
                 remainingAt={(at) => remainingAt(base, game, questions, at)}
                 onAdd={(q) => edit({ added: [...(setup.added ?? []), q] })}
