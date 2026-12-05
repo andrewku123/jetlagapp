@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bitsOf, expectedLeft, MINUTES_PER_BIT, MINUTES_PER_MILE, questionKey, rankMove, REACH_MINUTES, VETO_MINUTES, type Spot } from './moveRanking'
+import { bitsOf, expectedLeft, MINUTES_PER_BIT, MINUTES_PER_MILE, questionKey, rankMove, REACH_MINUTES, roundScore, VETO_MINUTES, type Spot } from './moveRanking'
 import type { QuestionRecord, Station } from '../types'
 
 const st = (id: string, lat: number): Station =>
@@ -80,5 +80,21 @@ describe('move ranking', () => {
     expect(twice.top.minutes).toBe(0)
     const late = rankMove(radar(0.25, 30), 0, here, line, line, new Map(), MINUTES_PER_MILE, [mid(REACH_MINUTES + 1)])!
     expect(late.of).toBe(1)
+  })
+})
+
+describe('roundScore', () => {
+  it('sums minutes lost and picks the highest-ranked and costliest moves', () => {
+    expect(roundScore(new Map())).toBeNull()
+    const wasted = rankMove(radar(0.25, 30), 0, here, line, line, new Map(), MINUTES_PER_MILE, [{ at: { lat: 37.975, lon: -122.27 }, minutes: 0, where: 'mid', key: 'test-mid' }])!
+    const good = rankMove(radar(12), 0, here, line, line, stay)!
+    const s = roundScore(new Map([['a', wasted], ['b', good]]))!
+    expect(s.moves).toBe(2)
+    expect(s.lost).toBe(wasted.lost)
+    expect(s.matched).toBe(1)
+    expect(s.highest.id).toBe('b')
+    expect(s.costliest?.id).toBe('a')
+    expect(s.topBits).toBeGreaterThanOrEqual(s.bits)
+    expect(roundScore(new Map([['b', good]]))!.costliest).toBeNull()
   })
 })
