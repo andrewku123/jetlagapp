@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { scaleCards, rewardForKind, questionGroupKey, askOrdinals, askGroupCounts, thermometerTravelOk, curseUnmarkBlocked } from './questions'
+import { scaleCards, rewardForKind, questionGroupKey, askOrdinals, askGroupCounts, vetoedGroupKeys, thermometerTravelOk, curseUnmarkBlocked } from './questions'
 import type { QuestionRecord } from '../types'
 
 describe('scaleCards — repeat-question reward scaling', () => {
@@ -100,5 +100,32 @@ describe('curseUnmarkBlocked — a too-short curse thermometer stays curse info'
     expect(curseUnmarkBlocked({ kind: 'thermometer', params: long, curse: true })).toBe(false)
     expect(curseUnmarkBlocked({ kind: 'thermometer', params: short })).toBe(false)
     expect(curseUnmarkBlocked({ kind: 'radar', params: { radiusMiles: 3 }, curse: true })).toBe(false)
+  })
+})
+
+describe('vetoedGroupKeys — a vetoed question is out for the rest of the round', () => {
+  const rec = (id: string, kind: QuestionRecord['kind'], params: Record<string, unknown>, extra: Partial<QuestionRecord> = {}): QuestionRecord => ({
+    id, kind, createdAt: 1, params, eliminates: true, active: true, ...extra,
+  })
+  it('blocks the vetoed group only (same radius, same photo, same POI subject)', () => {
+    const keys = vetoedGroupKeys([
+      rec('a', 'radar', { radiusMiles: 3 }, { vetoed: true }),
+      rec('b', 'photo', { photoTitle: 'A Tree' }, { vetoed: true, eliminates: false }),
+      rec('c', 'match-poi', { poiCat: 'museum' }, { vetoed: true }),
+      rec('d', 'radar', { radiusMiles: 5, answer: 'no' }),
+    ])
+    expect(keys.has(questionGroupKey('radar', { radiusMiles: 3 }))).toBe(true)
+    expect(keys.has(questionGroupKey('radar', { radiusMiles: 5 }))).toBe(false)
+    expect(keys.has(questionGroupKey('photo', { photoTitle: 'A Tree' }))).toBe(true)
+    expect(keys.has(questionGroupKey('photo', { photoTitle: 'The Sky' }))).toBe(false)
+    expect(keys.has(questionGroupKey('match-poi', { poiCat: 'museum' }))).toBe(true)
+    expect(keys.has(questionGroupKey('match-poi', { poiCat: 'park' }))).toBe(false)
+  })
+  it('ignores answered questions and curse info', () => {
+    const keys = vetoedGroupKeys([
+      rec('a', 'match-county', { answer: 'yes' }),
+      rec('b', 'radar', { radiusMiles: 1 }, { vetoed: true, curse: true }),
+    ])
+    expect(keys.size).toBe(0)
   })
 })

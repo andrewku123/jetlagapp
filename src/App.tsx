@@ -12,7 +12,7 @@ import { ELIGIBLE_HEADWAY_MIN } from './data/questionSets'
 import { castCurse, curseMultiplier, defaultHidingRadiusMi, hidingRadiusMi as effectiveRadiusMi, NO_CURSES } from './lib/hidingZone'
 import { formatDistance } from './lib/geo'
 import { sortAlongLine } from './lib/lineOrder'
-import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, curseUnmarkBlocked, ENDGAME_TAG_ONLY_KINDS } from './data/questions'
+import { rewardForKind, askOrdinals, askGroupCounts as countAskGroups, vetoedGroupKeys, curseUnmarkBlocked, ENDGAME_TAG_ONLY_KINDS } from './data/questions'
 import { POI_CATEGORIES, POI_BY_CATEGORY } from './lib/poi'
 import type { RenderPoi } from './lib/poi'
 import type { AnswerOutcome } from './lib/answerSplit'
@@ -235,6 +235,7 @@ export default function App() {
   // Per-group counts of questions already asked, so the Ask form can preview the
   // scaled cost of asking a given question one more time (n = count + 1).
   const askGroupCounts = useMemo(() => countAskGroups(game.questions), [game.questions])
+  const vetoedGroups = useMemo(() => vetoedGroupKeys(game.questions), [game.questions])
 
   const pickedPoints = useMemo(() => {
     const pts: { label: string; point: LatLng; color: string }[] = []
@@ -619,6 +620,7 @@ export default function App() {
               }}
               onPreview={setLastClick}
               askGroupCounts={askGroupCounts}
+              vetoedGroups={vetoedGroups}
               endgameActive={game.endgame != null}
               endgameStation={endgameStation}
               endgameRecords={endgameRecords}
