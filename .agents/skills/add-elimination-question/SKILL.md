@@ -250,7 +250,8 @@ you to pick an answer — so the veto action lives in the **Ask form**, not Hist
   `questionGroupKey`s of vetoed asks; `QuestionForm` takes them as `vetoedGroups`
   (App: whole board; review's add-a-question: asks logged before its time). When
   the form's current group key is vetoed, Log and Hider vetoed are disabled with a
-  note, and the subject/radius/thermometer/photo dropdowns tag it `(vetoed)`.
+  note, the card-cost preview is hidden, and the subject/radius/thermometer/photo
+  dropdowns tag it `(vetoed)`.
   Ticking **From a curse** lifts the block (curse info isn't a question).
 
 ## Curse info (seekers learned it from a curse, not a question)

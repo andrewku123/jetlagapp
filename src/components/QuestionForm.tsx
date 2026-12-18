@@ -911,22 +911,24 @@ export default function QuestionForm({
       )}
       <p className="blurb">
         {blurbText}{demotionNote}{' '}
-        <span className="cards">
-          {curseFlag ? (
-            '(curse info: no cards)'
-          ) : (
-            <>
-              ({previewCards}
-              {previewMult > 1 && (
-                <span className="cards-mult">
-                  {' '}— ×{previewMult}, {previewMult}
-                  {ordinalSuffix(previewMult)} time asked
-                </span>
-              )}
-              )
-            </>
-          )}
-        </span>
+        {!blockedByVeto && (
+          <span className="cards">
+            {curseFlag ? (
+              '(curse info: no cards)'
+            ) : (
+              <>
+                ({previewCards}
+                {previewMult > 1 && (
+                  <span className="cards-mult">
+                    {' '}— ×{previewMult}, {previewMult}
+                    {ordinalSuffix(previewMult)} time asked
+                  </span>
+                )}
+                )
+              </>
+            )}
+          </span>
+        )}
       </p>
 
       {kind === 'radar' && (
