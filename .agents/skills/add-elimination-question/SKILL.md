@@ -244,7 +244,14 @@ you to pick an answer — so the veto action lives in the **Ask form**, not Hist
   radar/thermometer overlays + `pickedPoints` skip `vetoed` records.
 - On History a vetoed row is struck through, tagged `vetoed`, shows **no** Hider
   reward, and only offers **Delete** (no Disable/Un-veto — there's no answer to
-  restore; to use it, ask it again with the answer).
+  restore; Delete is the fix for a veto logged by mistake).
+- Official rule: a vetoed question is removed from the game for the rest of the
+  round. `vetoedGroupKeys(questions)` (`src/data/questions.ts`) collects the
+  `questionGroupKey`s of vetoed asks; `QuestionForm` takes them as `vetoedGroups`
+  (App: whole board; review's add-a-question: asks logged before its time). When
+  the form's current group key is vetoed, Log and Hider vetoed are disabled with a
+  note, and the subject/radius/thermometer/photo dropdowns tag it `(vetoed)`.
+  Ticking **From a curse** lifts the block (curse info isn't a question).
 
 ## Curse info (seekers learned it from a curse, not a question)
 Some curses hand the seekers information, e.g. a casting cost like "seekers must be

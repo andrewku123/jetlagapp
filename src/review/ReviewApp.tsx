@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import MapView from '../components/MapView'
 import QuestionForm from '../components/QuestionForm'
-import { askGroupCounts } from '../data/questions'
+import { askGroupCounts, vetoedGroupKeys } from '../data/questions'
 import { linesExcludedOn } from '../lib/style'
 import { describeRecord } from '../lib/describe'
 import { emptyGame, loadGame, saveGame } from '../lib/storage'
@@ -1346,7 +1346,9 @@ function AddQuestion({
   const [outcome, setOutcome] = useState<string | null>(null)
   const at = logged ? fromLocalInput(logged) : undefined
   const spot = from ? options.find((s) => s.id === from) : undefined
-  const counts = useMemo(() => askGroupCounts(game.questions.filter((q) => at === undefined || q.createdAt < at)), [game.questions, at])
+  const before = useMemo(() => game.questions.filter((q) => at === undefined || q.createdAt < at), [game.questions, at])
+  const counts = useMemo(() => askGroupCounts(before), [before])
+  const vetoed = useMemo(() => vetoedGroupKeys(before), [before])
   const lines = useMemo(() => {
     const off = linesExcludedOn(game.dayType)
     return [...new Set(options.flatMap((s) => s.lines))].filter((l) => !off.includes(l)).sort((a, b) => a.localeCompare(b))
@@ -1384,6 +1386,7 @@ function AddQuestion({
         }}
         onPreview={noop}
         askGroupCounts={counts}
+        vetoedGroups={vetoed}
         endgameActive={false}
         endgameStation={null}
         endgameRecords={[]}
