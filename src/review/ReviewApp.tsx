@@ -1424,12 +1424,6 @@ function MoveCompare({ rank, text, from, showAlt, onShowAlt }: { rank: MoveRank;
             <th>Distance</th>
             {cols.map((o, i) => <td key={i}>{min(-o.away)}</td>)}
           </tr>
-          {cols.some((o) => o.veto) && (
-            <tr>
-              <th>Vetoed earlier</th>
-              {cols.map((o, i) => <td key={i}>{o.veto ? min(-o.veto) : '–'}</td>)}
-            </tr>
-          )}
           <tr>
             <th>Score</th>
             {cols.map((o, i) => <td key={i}><strong>{min(o.score)}</strong></td>)}

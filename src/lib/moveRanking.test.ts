@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { bitsOf, expectedLeft, MINUTES_PER_BIT, MINUTES_PER_MILE, questionKey, rankMove, REACH_MINUTES, VETO_MINUTES, type Spot } from './moveRanking'
+import { bitsOf, expectedLeft, MINUTES_PER_BIT, MINUTES_PER_MILE, questionKey, rankMove, REACH_MINUTES, type Spot } from './moveRanking'
 import type { QuestionRecord, Station } from '../types'
 
 const st = (id: string, lat: number): Station =>
@@ -41,12 +41,13 @@ describe('move ranking', () => {
     expect(rankMove(radar(12), 0, line[3], line, line, anywhere)!.lost).toBeLessThan(r.lost)
   })
 
-  it('charges re-asking a vetoed question', () => {
-    const good = rankMove(radar(12), 0, here, line, line, stay)!
-    const again = rankMove(radar(12), 0, here, line, line, stay, MINUTES_PER_MILE, [], undefined, REACH_MINUTES, new Set([questionKey('radar', { radiusMiles: 12 })]))!
-    expect(again.mine.veto).toBe(VETO_MINUTES)
-    expect(again.mine.score).toBeCloseTo(good.mine.score - VETO_MINUTES)
-    expect(again.top.veto).toBe(0)
+  it('drops a question the hider vetoed earlier from the alternatives', () => {
+    const r = rankMove(radar(0.25, 30), 0, here, line, line, stay)!
+    const k = questionKey(r.top.question!.kind, r.top.question!.params)
+    const after = rankMove(radar(0.25, 30), 0, here, line, line, stay, MINUTES_PER_MILE, [], undefined, REACH_MINUTES, new Set([k]))!
+    expect(after.of).toBeLessThan(r.of)
+    expect(after.top.question && questionKey(after.top.question.kind, after.top.question.params)).not.toBe(k)
+    expect(after.lost).toBeLessThanOrEqual(r.lost)
   })
 
   it('has nothing to rank with one station left', () => {
