@@ -334,6 +334,17 @@ export function askGroupCounts(questions: QuestionRecord[]): Map<string, number>
   return m
 }
 
+// Groups the hider has vetoed this round. Official rule: a vetoed question "is
+// removed from the game for the rest of the round", so the Ask form blocks
+// asking any of these again.
+export function vetoedGroupKeys(questions: QuestionRecord[]): Set<string> {
+  const s = new Set<string>()
+  for (const q of questions) {
+    if (q.vetoed && countsAsAsk(q)) s.add(questionGroupKey(q.kind, q.params))
+  }
+  return s
+}
+
 // Key that decides whether two asks count as "the same question" for the repeat
 // reward multiplier. Most kinds key on kind alone; radar and thermometer also key
 // on their distance (a 5mi radar and a 10mi radar are different; two 5mi radars

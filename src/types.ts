@@ -79,7 +79,7 @@ export interface QuestionRecord {
   // whether this record is active in the filter
   active: boolean
   // hider vetoed the question: no answer was given, so it eliminates nothing,
-  // but it's kept (tagged) so the seeker knows they can ask it again.
+  // and it's out of the game for the rest of the round (the Ask form blocks it).
   vetoed?: boolean
   // info a curse handed the seekers (e.g. a casting cost like "seekers must be
   // 3+ mi from the hider" is a free radar). It eliminates like an answer, but it

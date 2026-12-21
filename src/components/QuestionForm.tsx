@@ -29,6 +29,9 @@ interface Props {
   // how many times each question group has already been asked, keyed by
   // questionGroupKey — used to preview the scaled cost of asking once more.
   askGroupCounts: Map<string, number>
+  // questionGroupKeys the hider vetoed this round: those questions are out of
+  // the game, so the form won't log them again (curse info still can).
+  vetoedGroups: Set<string>
   // whether the seeker is currently in the endgame phase (a hiding zone is
   // locked). Used to default the "Endgame question" checkbox on.
   endgameActive: boolean
@@ -221,6 +224,9 @@ function CoordPicker({
   )
 }
 
+const VETOED_MSG =
+  'The hider vetoed this question earlier this round, so it is out of the game until the round ends. Curse info for it can still be logged.'
+
 export default function QuestionForm({
   lastClick,
   lastClickLabel,
@@ -229,6 +235,7 @@ export default function QuestionForm({
   onSubmit,
   onPreview,
   askGroupCounts,
+  vetoedGroups,
   endgameActive,
   endgameStation,
   endgameRecords,
@@ -595,6 +602,7 @@ export default function QuestionForm({
   }
 
   function submit(vetoed = false) {
+    if (blockedByVeto) return alert(VETOED_MSG)
     const built = buildParams(vetoed)
     if (typeof built === 'string') return alert(built)
     const params = built
@@ -621,7 +629,7 @@ export default function QuestionForm({
   // Preview of the hider's cost if this question were asked now: the nth ask of
   // the same group costs ×n. Radar/thermometer key on the chosen distance, so the
   // preview updates as you change the radius dropdown or set the A/B points.
-  const previewMult = (() => {
+  const groupKey = ((): string | null => {
     let params: Record<string, unknown> = {}
     if (kind === 'radar') {
       const r =
@@ -630,11 +638,11 @@ export default function QuestionForm({
             ? Number(customRadius) / KM_PER_MILE
             : Number(customRadius)
           : Number(radius)
-      if (!Number.isFinite(r) || r <= 0) return 1
+      if (!Number.isFinite(r) || r <= 0) return null
       params = { radiusMiles: r }
     } else if (kind === 'thermometer') {
       const t = thermoMiles()
-      if (!Number.isFinite(t) || t <= 0) return 1
+      if (!Number.isFinite(t) || t <= 0) return null
       params = { thermometerMiles: t }
     } else if (kind === 'match-poi' || kind === 'measure-poi') {
       params = { poiCat }
@@ -645,9 +653,14 @@ export default function QuestionForm({
     } else if (kind === 'photo') {
       params = { photoTitle }
     }
-    const key = questionGroupKey(kind, params)
-    return (askGroupCounts.get(key) ?? 0) + 1
+    return questionGroupKey(kind, params)
   })()
+  const previewMult = groupKey ? (askGroupCounts.get(groupKey) ?? 0) + 1 : 1
+  // A vetoed question is out of the game for the rest of the round; only curse
+  // info (not a question) can still be logged for it.
+  const blockedByVeto = !curseFlag && groupKey != null && vetoedGroups.has(groupKey)
+  const vetoedTag = (k: QuestionKind, params: Record<string, unknown>) =>
+    vetoedGroups.has(questionGroupKey(k, params)) ? ' (vetoed)' : ''
   const previewCards = scaleCards(meta.cards, previewMult)
 
   // Answer-split preview: what each possible answer would leave. Tentacles are
@@ -766,28 +779,28 @@ export default function QuestionForm({
     if (q.kind === 'match-poi' || q.kind === 'measure-poi') {
       return QUESTION_POI_CATEGORIES.map((c) => ({
         value: `${q.kind}::${c}`,
-        label: capitalize(poiCategoryLabel(c)) + (poiKindDemoted(q.kind, c) ? ' (log only)' : ''),
+        label: capitalize(poiCategoryLabel(c)) + (poiKindDemoted(q.kind, c) ? ' (log only)' : '') + vetoedTag(q.kind, { poiCat: c }),
         group: POI_SUBJECT_GROUP[c] ?? 'Places of Interest',
       }))
     }
     if (q.kind === 'measure-feature') {
       return MEASURE_FEATURE_KEYS.map((k) => ({
         value: `${q.kind}::${k}`,
-        label: featureSubjectLabel(k) + (featureDemoted(k) ? ' (log only)' : ''),
+        label: featureSubjectLabel(k) + (featureDemoted(k) ? ' (log only)' : '') + vetoedTag(q.kind, { feature: k }),
         group: FEATURE_SUBJECT_GROUP[k] ?? 'Borders',
       }))
     }
     if (q.kind === 'tentacle') {
       return tentCats.map((c) => ({
         value: `${q.kind}::${c.key}`,
-        label: `${capitalize(poiCategoryLabelPlural(c.key))} within ${formatDistance(c.radiusMi, units)}`,
+        label: `${capitalize(poiCategoryLabelPlural(c.key))} within ${formatDistance(c.radiusMi, units)}${vetoedTag(q.kind, { poiCat: c.key })}`,
         group: `Within ${formatDistance(c.radiusMi, units)}`,
       }))
     }
     // Metro Lines tentacle is a Large-only subject (15 mi).
     if (q.kind === 'tentacle-line') {
       if (gameSize !== 'large') return []
-      return [{ value: q.kind, label: `Metro lines within ${formatDistance(METRO_TENTACLE_RADIUS_MI, units)}`, group: `Within ${formatDistance(METRO_TENTACLE_RADIUS_MI, units)}` }]
+      return [{ value: q.kind, label: `Metro lines within ${formatDistance(METRO_TENTACLE_RADIUS_MI, units)}${vetoedTag(q.kind, {})}`, group: `Within ${formatDistance(METRO_TENTACLE_RADIUS_MI, units)}` }]
     }
     // A normally-eliminating kind the active map can't split on is demoted; mark
     // it so the dropdown reads like the baked-in log-only subjects. County/city
@@ -797,7 +810,7 @@ export default function QuestionForm({
       : q.eliminates && ENDGAME_ELIMINATES_KINDS.has(q.kind)
         ? ' (endgame only)'
         : ''
-    return [{ value: q.kind, label: subLabel(q.label) + suffix, group: KIND_SUBJECT_GROUP[q.kind] ?? 'Other' }]
+    return [{ value: q.kind, label: subLabel(q.label) + suffix + vetoedTag(q.kind, {}), group: KIND_SUBJECT_GROUP[q.kind] ?? 'Other' }]
   })
   const subjectValue =
     kind === 'match-poi' || kind === 'measure-poi'
@@ -898,22 +911,24 @@ export default function QuestionForm({
       )}
       <p className="blurb">
         {blurbText}{demotionNote}{' '}
-        <span className="cards">
-          {curseFlag ? (
-            '(curse info: no cards)'
-          ) : (
-            <>
-              ({previewCards}
-              {previewMult > 1 && (
-                <span className="cards-mult">
-                  {' '}— ×{previewMult}, {previewMult}
-                  {ordinalSuffix(previewMult)} time asked
-                </span>
-              )}
-              )
-            </>
-          )}
-        </span>
+        {!blockedByVeto && (
+          <span className="cards">
+            {curseFlag ? (
+              '(curse info: no cards)'
+            ) : (
+              <>
+                ({previewCards}
+                {previewMult > 1 && (
+                  <span className="cards-mult">
+                    {' '}— ×{previewMult}, {previewMult}
+                    {ordinalSuffix(previewMult)} time asked
+                  </span>
+                )}
+                )
+              </>
+            )}
+          </span>
+        )}
       </p>
 
       {kind === 'radar' && (
@@ -922,7 +937,7 @@ export default function QuestionForm({
             <label>Radius (mi)</label>
             <select value={radius} onChange={(e) => setRadius(e.target.value)}>
               {RADAR_OPTIONS.map((r) => (
-                <option key={r} value={r}>{r}</option>
+                <option key={r} value={r}>{r}{vetoedTag('radar', { radiusMiles: r })}</option>
               ))}
               <option value="custom">Custom…</option>
             </select>
@@ -944,7 +959,7 @@ export default function QuestionForm({
             <label>Thermometer ({distUnit})</label>
             <select value={thermo} onChange={(e) => setThermo(e.target.value)}>
               {THERMOMETER_OPTIONS.map((t) => (
-                <option key={t} value={t}>{metric ? +(t * KM_PER_MILE).toFixed(2) : t}</option>
+                <option key={t} value={t}>{metric ? +(t * KM_PER_MILE).toFixed(2) : t}{vetoedTag('thermometer', { thermometerMiles: t })}</option>
               ))}
               <option value="custom">Custom…</option>
             </select>
@@ -1383,7 +1398,7 @@ export default function QuestionForm({
             <label>Photo</label>
             <select value={photoTitle} onChange={(e) => setPhotoTitle(e.target.value)}>
               {photoCards.map((c) => (
-                <option key={c.title} value={c.title}>{c.title}</option>
+                <option key={c.title} value={c.title}>{c.title}{vetoedTag('photo', { photoTitle: c.title })}</option>
               ))}
             </select>
           </div>
@@ -1486,8 +1501,9 @@ export default function QuestionForm({
         </span>
       </label>
 
+      {blockedByVeto && <p className="vetoed-note">{VETOED_MSG}</p>}
       <div className="qform-actions">
-        <button className="primary" onClick={() => submit(false)}>
+        <button className="primary" disabled={blockedByVeto} onClick={() => submit(false)}>
           {curseFlag
             ? eliminatesEffective
               ? 'Log curse info & eliminate'
@@ -1499,8 +1515,9 @@ export default function QuestionForm({
         {!curseFlag && (
           <button
             className="veto"
+            disabled={blockedByVeto}
             onClick={() => submit(true)}
-            title="The hider refused to answer. Logs the question (no answer, no elimination) so you can ask it again later."
+            title="The hider refused to answer. Logs the question (no answer, no elimination); it's then out of the game for the rest of the round."
           >
             Hider vetoed
           </button>
