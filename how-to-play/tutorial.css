@@ -1,0 +1,70 @@
+:root {
+  color-scheme: dark;
+  font-family: system-ui, sans-serif;
+  background: #101923;
+  color: #f0f5fa;
+  font-synthesis: none;
+}
+
+* { box-sizing: border-box; }
+body { margin: 0; }
+a { color: #82ead4; text-underline-offset: .2em; }
+a:focus-visible, video:focus-visible { outline: 3px solid #ffe39a; outline-offset: 4px; }
+
+main { max-width: 70rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3.5rem); }
+.lesson { display: grid; gap: 1.5rem; }
+.eyebrow {
+  margin: 0 0 .75rem;
+  color: #82ead4;
+  font-size: .78rem;
+  font-weight: 750;
+  letter-spacing: .14em;
+  text-transform: uppercase;
+}
+.eyebrow span { display: inline-block; width: .65em; height: .65em; margin-right: .4em; border: 2px solid; border-radius: 50%; }
+h1 { margin: 0; font-size: clamp(3rem, 7vw, 5.6rem); line-height: .97; letter-spacing: -.065em; }
+.intro { max-width: 30rem; margin: 1rem 0 0; color: #c4d1de; font-size: 1.1rem; line-height: 1.55; }
+.player { min-width: 0; display: grid; justify-items: center; }
+video {
+  display: block;
+  width: min(100%, 23rem);
+  height: auto;
+  aspect-ratio: 2 / 3;
+  background: #070d13;
+  border: 1px solid #314758;
+  border-radius: 1rem;
+}
+h2 { margin: 0 0 .65rem; letter-spacing: -.02em; }
+nav h2 { text-transform: uppercase; letter-spacing: .1em; font-size: .8rem; color: #c4d1de; }
+.chapter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  padding: .83rem 1rem;
+  margin-bottom: .5rem;
+  border: 1px solid #314758;
+  border-radius: .65rem;
+  background: #172534;
+  color: #f0f5fa;
+  font-weight: 650;
+  text-decoration: none;
+}
+.chapter:hover { background: #203447; }
+.chapter time { color: #82ead4; font-variant-numeric: tabular-nums; }
+.next-step { display: flex; align-items: center; flex-wrap: wrap; gap: .75rem 1.2rem; margin-top: 1.4rem; }
+.primary { padding: .8rem 1rem; border-radius: .65rem; background: #82ead4; color: #101923; font-weight: 750; text-decoration: none; }
+.primary:hover { background: #b2f8e9; }
+.transcript { margin-top: 3rem; padding-top: 2rem; border-top: 1px solid #314758; }
+.transcript h2 { font-size: 2rem; }
+.transcript-scenes { max-width: 65ch; }
+.transcript h3 { margin: 1.5rem 0 .4rem; }
+.transcript h3 span { margin-right: .5rem; color: #82ead4; font-variant-numeric: tabular-nums; font-size: .88rem; }
+.transcript p:not(.eyebrow) { margin: 0; color: #c4d1de; line-height: 1.65; }
+
+@media (min-width: 48rem) {
+  .lesson { grid-template-columns: minmax(0, 1fr) minmax(0, 23rem); column-gap: clamp(2rem, 7vw, 6rem); }
+  .lesson header { align-self: end; }
+  .player { grid-column: 2; grid-row: 1 / span 2; }
+  .lesson-links { grid-row: 2; }
+}

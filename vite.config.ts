@@ -30,12 +30,13 @@ export default defineConfig({
   plugins: [react(), emitVersion(BUILD_ID)],
   base: process.env.BASE ?? '/',
   define: { __BUILD_ID__: JSON.stringify(BUILD_ID) },
-  // second page: the postgame review at /review/ (src/review), never loaded by the game
+  // Separate entries for the game, postgame review, and public tutorial.
   build: {
     rollupOptions: {
       input: {
         main: fileURLToPath(new URL('index.html', import.meta.url)),
         review: fileURLToPath(new URL('review/index.html', import.meta.url)),
+        howToPlay: fileURLToPath(new URL('how-to-play/index.html', import.meta.url)),
       },
     },
   },
