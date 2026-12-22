@@ -13,11 +13,22 @@ describe('the public tutorial', () => {
     expect(page.indexOf('New to Hide + Seek? Watch the rules')).toBeLessThan(page.indexOf('<video '))
   })
 
+  it('recommends the NYC medium game and identifies the two large games', () => {
+    expect(page).toContain('We recommend the NYC Home Game intro: it shows a medium game, like the app’s maps.')
+    const episodes = [...page.matchAll(/<li><a[^>]*>([^<]+) <span>([^<]+)<\/span><\/a><\/li>/g)]
+    expect(episodes.map(([, title, details]) => [title, details.split(' · ').at(-1)])).toEqual([
+      ['NYC Home Game', 'Medium game ↗'],
+      ['UK', 'Large game ↗'],
+      ['Japan', 'Large game ↗'],
+    ])
+  })
+
   it('provides the full walkthrough narration in the captions, transcript and recording script', () => {
     const transcript = [...page.matchAll(/<section id="[^"]+">\s*<h3>.*?<\/h3>\s*<p>(.*?)<\/p>/g)]
     const cues = captions.trim().split(/\n\n+/).slice(1)
     const script = [...recordingScript.matchAll(/^## \d:\d\d–\d:\d\d · .+\n\n(.+)$/gm)]
     expect(transcript).toHaveLength(6)
+    expect(transcript[0][1]).toContain("Open Controls, then Ask. For example, let's try a five-mile Radar centered on the seekers.")
     expect(script.map((scene) => scene[1])).toEqual(transcript.map((scene) => scene[1]))
     expect(cues.length).toBeGreaterThan(10)
     expect(normalize(cues.map((cue) => cue.split('\n').slice(1).join(' ')).join(' ')))

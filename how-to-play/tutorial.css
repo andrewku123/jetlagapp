@@ -24,6 +24,7 @@ main { max-width: 70rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3.5rem); }
   text-decoration: none;
 }
 .episodes a:hover { background: #203447; }
+.episodes .recommended { border-color: #82ead4; }
 .episodes span { display: block; margin-top: .2rem; color: #c4d1de; font-size: .84rem; font-weight: 500; }
 .lesson { display: grid; gap: 1.5rem; }
 .eyebrow {
