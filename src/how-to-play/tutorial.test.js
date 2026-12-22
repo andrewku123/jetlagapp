@@ -28,7 +28,7 @@ describe('the public tutorial', () => {
     const cues = captions.trim().split(/\n\n+/).slice(1)
     const script = [...recordingScript.matchAll(/^## \d:\d\d–\d:\d\d · .+\n\n(.+)$/gm)]
     expect(transcript).toHaveLength(6)
-    expect(transcript[0][1]).toContain("Open Controls, then Ask. For example, let's try a five-mile Radar centered on the seekers.")
+    expect(transcript[0][1]).toBe("Which train should we take? First, match the service day to when you're playing. Every dot is a station. Open Controls, then Ask, and pick a question type. For example, choose Radar, set five miles, and center it on the seekers. The preview shows how many stations a yes or a no would leave, so either answer tells us where to look next. Let's ask.")
     expect(script.map((scene) => scene[1])).toEqual(transcript.map((scene) => scene[1]))
     expect(cues.length).toBeGreaterThan(10)
     expect(normalize(cues.map((cue) => cue.split('\n').slice(1).join(' ')).join(' ')))

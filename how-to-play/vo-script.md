@@ -4,7 +4,7 @@ Record these six sections against the 2:40 website walkthrough. Use the start ti
 
 ## 0:00–0:29 · Make the ask
 
-Which train should we take? First, match the service day to when you’re playing. Every dot is a station. Open Controls, then Ask. For example, let's try a five-mile Radar centered on the seekers. The preview tells us how many stations a yes or a no would leave. Either answer tells us where to look next. Let’s ask.
+Which train should we take? First, match the service day to when you're playing. Every dot is a station. Open Controls, then Ask, and pick a question type. For example, choose Radar, set five miles, and center it on the seekers. The preview shows how many stations a yes or a no would leave, so either answer tells us where to look next. Let's ask.
 
 ## 0:29–0:56 · Log the answer
 
