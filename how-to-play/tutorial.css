@@ -12,6 +12,19 @@ a { color: #82ead4; text-underline-offset: .2em; }
 a:focus-visible, video:focus-visible { outline: 3px solid #ffe39a; outline-offset: 4px; }
 
 main { max-width: 70rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3.5rem); }
+.rules { margin: 2rem 0; padding: 1.35rem; border: 1px solid #314758; border-radius: 1rem; background: #14212e; }
+.rules .intro { max-width: none; }
+.episodes { display: grid; gap: .5rem; list-style: none; padding: 0; margin: 1rem 0 0; }
+.episodes a {
+  display: block;
+  padding: .75rem .9rem;
+  border: 1px solid #314758;
+  border-radius: .65rem;
+  font-weight: 750;
+  text-decoration: none;
+}
+.episodes a:hover { background: #203447; }
+.episodes span { display: block; margin-top: .2rem; color: #c4d1de; font-size: .84rem; font-weight: 500; }
 .lesson { display: grid; gap: 1.5rem; }
 .eyebrow {
   margin: 0 0 .75rem;
@@ -23,7 +36,7 @@ main { max-width: 70rem; margin: 0 auto; padding: clamp(1rem, 4vw, 3.5rem); }
 }
 .eyebrow span { display: inline-block; width: .65em; height: .65em; margin-right: .4em; border: 2px solid; border-radius: 50%; }
 h1 { margin: 0; font-size: clamp(3rem, 7vw, 5.6rem); line-height: .97; letter-spacing: -.065em; }
-.intro { max-width: 30rem; margin: 1rem 0 0; color: #c4d1de; font-size: 1.1rem; line-height: 1.55; }
+.intro { max-width: 30rem; margin: .5rem 0 0; color: #c4d1de; font-size: 1.1rem; line-height: 1.55; }
 .player { min-width: 0; display: grid; justify-items: center; }
 video {
   display: block;
@@ -63,6 +76,7 @@ nav h2 { text-transform: uppercase; letter-spacing: .1em; font-size: .8rem; colo
 .transcript p:not(.eyebrow) { margin: 0; color: #c4d1de; line-height: 1.65; }
 
 @media (min-width: 48rem) {
+  .episodes { grid-template-columns: repeat(3, minmax(0, 1fr)); }
   .lesson { grid-template-columns: minmax(0, 1fr) minmax(0, 23rem); column-gap: clamp(2rem, 7vw, 6rem); }
   .lesson header { align-self: end; }
   .player { grid-column: 2; grid-row: 1 / span 2; }
