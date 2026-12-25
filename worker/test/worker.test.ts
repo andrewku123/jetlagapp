@@ -42,6 +42,15 @@ describe('keepRg', () => {
     expect(keepRg('AC:86', 'AC:7')).toBe(false)
     expect(keepRg('BA:Red-N', 'BA:8')).toBe(false)
   })
+
+  it('keeps every Muni bus but not cable cars on an all-Muni day', () => {
+    const day = '2026-12-25'
+    for (const r of ['14', '38R', 'FBUS', 'N', 'T']) expect(keepRg(`SF:${r}`, 'SF:1', day)).toBe(true)
+    for (const r of ['PH', 'PM', 'CA']) expect(keepRg(`SF:${r}`, 'SF:1', day)).toBe(false)
+    expect(keepRg('SF:14', 'SF:1', '2026-12-26')).toBe(false)
+    expect(keepRg('SC:22', 'SC:4', day)).toBe(false)
+    expect(keepRg('AC:86', 'AC:7', day)).toBe(false)
+  })
 })
 
 describe('Pacific time', () => {
