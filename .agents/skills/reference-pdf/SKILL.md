@@ -37,6 +37,15 @@ once (every map is `medium` today). `--size small|medium|large`
 overrides it; `--out PATH` overrides the filename. Requires
 `pip install playwright` and the CDP Chrome on `localhost:29229`.
 
+## Hosted copies (`/reference/`)
+The public, ungated `/reference/` page (`reference/index.html`, a Vite entry
+like `/how-to-play/`) links committed PDFs in `public/reference/`. After any
+change to the deck, the script or a map's data, regenerate all of them with the
+`--out` commands in the README's "Printable reference card" section (the Bay
+writes `bay-area_weekday.pdf` / `bay-area_weekend.pdf`). A new map needs its PDF
+there and a link on the page; `src/reference/reference.test.js` fails if the
+page and the folder disagree.
+
 ## Size is the gate, not a copy edit
 Every size difference is data on the question, never a separate template. Each
 subject carries a gate and `keep()` decides:

@@ -303,7 +303,7 @@ imagery source and capture dates; a quarterly check
 
 ## Printable reference card
 
-`scripts/make_reference_pdf.py --region bay|sfmuni|la` prints the two-page card
+`scripts/make_reference_pdf.py --region bay|sfmuni|la|dc` prints the two-page card
 for a map: page 1 is the question deck for that map's game size (every card with
 its draw/keep cost, answer window and subject checkboxes, with the rules that
 apply to all of them stated once in the header), page 2 is the play-area
@@ -313,6 +313,17 @@ airports and the POI inventory — with a 14-row **question log** filling the re
 of the page. It reads the same data files the app does, so the
 card can't disagree with the board. On the Bay Area map it prints a weekday and a
 weekend card, since the stations and lines in play differ by day.
+
+Every map's sheet is hosted publicly (no password) at `/reference/`
+(`reference/index.html`, PDFs in `public/reference/`). After a data or deck
+change, regenerate them into place:
+
+```bash
+python3 scripts/make_reference_pdf.py --region bay    --out public/reference/bay-area.pdf  # -> bay-area_weekday.pdf / _weekend.pdf
+python3 scripts/make_reference_pdf.py --region sfmuni --out public/reference/sf-muni.pdf
+python3 scripts/make_reference_pdf.py --region la     --out public/reference/la.pdf
+python3 scripts/make_reference_pdf.py --region dc     --out public/reference/dc.pdf
+```
 
 ## Map drawing tools (toolbox)
 
