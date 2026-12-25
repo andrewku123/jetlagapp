@@ -1,10 +1,15 @@
 import { decodeFeed } from './gtfsrt'
-import { FEEDS, SOURCE, packTrip, type Env, type FeedDef, type PackedTrip } from './feeds'
+import { ALL_MUNI_DAYS, FEEDS, SOURCE, packTrip, type Env, type FeedDef, type PackedTrip } from './feeds'
 import { inWindow, pacific } from './time'
 import { loadTimes, mergeTrips, saveTimes, type DayTimes } from './times'
 import { gunzip, gzip } from './util'
 
 const BUCKET_MS = 10 * 60_000
+// D1 rejects a row over 2 MB.
+const MAX_ROW_BYTES = 1_900_000
+// One day's raw polls with extra (all-Muni) trips stay under this; the map's lines
+// alone are ~17 MB a day. Keeps the database under D1's 500 MB free-plan cap.
+const MAX_DAY_RAW_BYTES = 200 * 1024 * 1024
 
 interface FeedStat {
   polls: number
@@ -13,6 +18,8 @@ interface FeedStat {
   lastBytes: number | null
   lastError: string | null
   lastErrorAt: number | null
+  // false once raw polls hold only the map's lines on an all-Muni day
+  lastRawExtra?: boolean
 }
 
 const emptyStat = (): FeedStat => ({
@@ -27,7 +34,8 @@ const emptyStat = (): FeedStat => ({
 // One instance (named after the source) polls every feed on an alarm while the
 // Pacific clock is inside 07:30-22:00 and stops outside it. A cron kicks it.
 export class Recorder implements DurableObject {
-  private prev = new Map<string, { bucket: number; trips: Map<string, string> }>()
+  private prev = new Map<string, { bucket: number; trips: Map<string, string>; extra: boolean }>()
+  private rawBytes = { day: '', bytes: 0 }
   private stats: Record<string, FeedStat> | null = null
   // Today's final train times per feed; unsaved parts go to D1 with each full poll.
   private times = new Map<string, { day: string; trips: DayTimes; dirty: Set<string> }>()
@@ -115,41 +123,66 @@ export class Recorder implements DurableObject {
     }
     if (!res.ok) throw new Error(`HTTP ${res.status}`)
     const buf = new Uint8Array(await res.arrayBuffer())
-    const feed = decodeFeed(buf, f.keep)
-
+    const day = pacific(now).day
+    const feed = decodeFeed(buf, (route, tripId) => f.keep(route, tripId, day))
     const packed = feed.trips.map(packTrip)
-    const trips = new Map<string, string>()
-    for (const t of packed) trips.set(t[0], JSON.stringify(t))
     const bucket = Math.floor(now / BUCKET_MS)
+
+    // Extra trips (all-Muni days) leave the raw polls once the day's raw bytes pass
+    // MAX_DAY_RAW_BYTES or a row would pass D1's row cap; train times keep them.
+    let row = await this.rawRow(f, feed.ts, packed, bucket, (await this.rawBytesToday(day)) < MAX_DAY_RAW_BYTES)
+    if (row.data.byteLength > MAX_ROW_BYTES && row.extra) row = await this.rawRow(f, feed.ts, packed, bucket, false)
+    if (row.data.byteLength > MAX_ROW_BYTES) throw new Error(`raw row is ${row.data.byteLength} bytes`)
+    await this.env.DB.batch([
+      this.env.DB.prepare(
+        'INSERT INTO days (source, day, kept) VALUES (?, ?, ?) ON CONFLICT (source, day) DO UPDATE SET kept = 1 WHERE excluded.kept = 1 AND kept = 0',
+      ).bind(SOURCE, day, ALL_MUNI_DAYS.has(day) ? 1 : 0),
+      this.env.DB.prepare(
+        'INSERT INTO snapshots (source, day, feed, fetched_at, feed_ts, kind, trips, bytes, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
+      ).bind(SOURCE, day, f.id, now, feed.ts, row.kind, row.n, row.data.byteLength, row.data),
+    ])
+    this.rawBytes.bytes += row.data.byteLength
+    this.prev.set(f.id, { bucket, trips: row.trips, extra: row.extra })
+    await this.addTimes(f.id, day, packed, row.kind === 'full')
+    st.lastOkAt = now
+    st.lastTrips = packed.length
+    st.lastRawExtra = row.extra
+    st.lastBytes = buf.byteLength
+  }
+
+  // A full row (every kept trip) at the start of each 10-minute bucket, else a diff
+  // against the previous poll. `extra` false keeps the row to the map's lines.
+  private async rawRow(f: FeedDef, ts: number, packed: PackedTrip[], bucket: number, extra: boolean) {
+    const trips = new Map<string, string>()
+    for (const t of packed) if (extra || f.keep(t[1], t[0])) trips.set(t[0], JSON.stringify(t))
+    extra &&= trips.size > packed.filter((t) => f.keep(t[1], t[0])).length
     const prev = this.prev.get(f.id)
     let kind: 'full' | 'diff'
     let body: string
     let n: number
-    if (!prev || prev.bucket !== bucket) {
+    if (!prev || prev.bucket !== bucket || prev.extra !== extra) {
       kind = 'full'
       n = trips.size
-      body = `{"ts":${feed.ts},"trips":[${[...trips.values()].join(',')}]}`
+      body = `{"ts":${ts},"trips":[${[...trips.values()].join(',')}]}`
     } else {
       kind = 'diff'
       const changed: string[] = []
       for (const [id, s] of trips) if (prev.trips.get(id) !== s) changed.push(s)
       const gone = [...prev.trips.keys()].filter((id) => !trips.has(id))
       n = changed.length
-      body = `{"ts":${feed.ts},"trips":[${changed.join(',')}],"gone":${JSON.stringify(gone)}}`
+      body = `{"ts":${ts},"trips":[${changed.join(',')}],"gone":${JSON.stringify(gone)}}`
     }
-    const data = await gzip(body)
-    const day = pacific(now).day
-    await this.env.DB.batch([
-      this.env.DB.prepare('INSERT OR IGNORE INTO days (source, day) VALUES (?, ?)').bind(SOURCE, day),
-      this.env.DB.prepare(
-        'INSERT INTO snapshots (source, day, feed, fetched_at, feed_ts, kind, trips, bytes, data) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)',
-      ).bind(SOURCE, day, f.id, now, feed.ts, kind, n, data.byteLength, data),
-    ])
-    this.prev.set(f.id, { bucket, trips })
-    await this.addTimes(f.id, day, packed, kind === 'full')
-    st.lastOkAt = now
-    st.lastTrips = trips.size
-    st.lastBytes = buf.byteLength
+    return { kind, n, trips, extra, data: await gzip(body) }
+  }
+
+  private async rawBytesToday(day: string): Promise<number> {
+    if (this.rawBytes.day !== day) {
+      const bytes = await this.env.DB.prepare('SELECT COALESCE(SUM(bytes), 0) AS b FROM snapshots WHERE source = ? AND day = ?')
+        .bind(SOURCE, day)
+        .first<number>('b')
+      if (this.rawBytes.day !== day) this.rawBytes = { day, bytes: bytes ?? 0 }
+    }
+    return this.rawBytes.bytes
   }
 
   private async addTimes(feed: string, day: string, packed: PackedTrip[], flush: boolean) {

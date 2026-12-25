@@ -4,7 +4,8 @@ export interface FeedDef {
   id: string
   intervalMs: number
   url: (env: Env) => string | null
-  keep: (route: string, tripId: string) => boolean
+  // Without a day: only the map's lines, what raw polls fall back to (see Recorder).
+  keep: (route: string, tripId: string, day?: string) => boolean
 }
 
 export interface Env {
@@ -17,7 +18,8 @@ export interface Env {
 }
 
 // Lines on the Bay Area / SF Muni maps (src/data/stations.json `lines`), as
-// 511 RG route ids. BART comes from its own 30 s feed. Muni and VTA buses, owl buses and other operators are dropped.
+// 511 RG route ids. BART comes from its own 30 s feed. Muni and VTA buses, owl buses and other operators are dropped
+// (Muni buses are kept on ALL_MUNI_DAYS).
 const RG_ROUTES: Record<string, Set<string> | RegExp | 'all'> = {
   SF: new Set(['J', 'K', 'L', 'M', 'N', 'T', 'F', 'S']),
   SC: /(^Event-| Line$)/, // all VTA light rail (GTFS route_type 0: Blue/Green/Orange Line, Event-*); its buses are numbered, Rapid, Express, School, ACE
@@ -25,15 +27,23 @@ const RG_ROUTES: Record<string, Set<string> | RegExp | 'all'> = {
   SB: new Set(['OAS']), // Oakland Alameda Water Shuttle (511 lists it as not monitored)
 }
 
-export function keepRg(route: string, tripId: string): boolean {
+// Pacific days that also record every Muni bus (games played in SF only).
+// Cable cars stay out. These days are kept past RETENTION_DAYS.
+export const ALL_MUNI_DAYS = new Set(['2026-12-25'])
+const MUNI_CABLE_CARS = new Set(['CA', 'PH', 'PM'])
+
+export function keepRg(route: string, tripId: string, day?: string): boolean {
   const src = route || tripId
   const i = src.indexOf(':')
   if (i < 0) return false
-  const rule = RG_ROUTES[src.slice(0, i)]
+  const op = src.slice(0, i)
+  const rule = RG_ROUTES[op]
   if (!rule) return false
   if (rule === 'all') return true
+  if (route === '') return false
   const id = route.slice(i + 1)
-  return route !== '' && (rule instanceof RegExp ? rule.test(id) : rule.has(id))
+  if (op === 'SF' && day && ALL_MUNI_DAYS.has(day)) return !MUNI_CABLE_CARS.has(id)
+  return rule instanceof RegExp ? rule.test(id) : rule.has(id)
 }
 
 export const FEEDS: FeedDef[] = [

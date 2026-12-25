@@ -10,6 +10,10 @@ https://jetlag-recorder.andrew-js-ku.workers.dev.
 - BART GTFS-RT every 30 s; 511 `tripupdates?agency=RG` every 61 s (59/hour,
   under 511's default 60/hour key limit), kept to the map's lines: Muni rail
   (J/K/L/M/N/T/F/S), VTA light rail, Caltrain and the Water Shuttle (OAS).
+- On the days in `ALL_MUNI_DAYS` (`src/feeds.ts`; SF-only games) every Muni bus
+  is recorded too, cable cars excepted, and the day is kept. Buses add ~100 MB
+  of raw polls a day; past 200 MB a day they leave the raw polls (train times
+  keep them).
 - Each poll is stored in D1 as gzipped JSON: a full snapshot every 10 minutes
   and diffs (changed trips + `gone` ids) in between.
 - The Durable Object also boils the polls down to each train's final time at
