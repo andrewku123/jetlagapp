@@ -13,7 +13,7 @@ export interface Env {
   RECORDER: DurableObjectNamespace
   GROUP_PASSWORD_HASH?: string
   SF511_API_KEY?: string
-  // Local testing only: record outside 07:30-22:00.
+  // Local testing only: record outside 08:30-22:00.
   ALWAYS_RECORD?: string
 }
 

@@ -32,7 +32,7 @@ const emptyStat = (): FeedStat => ({
 })
 
 // One instance (named after the source) polls every feed on an alarm while the
-// Pacific clock is inside 07:30-22:00 and stops outside it. A cron kicks it.
+// Pacific clock is inside 08:30-22:00 and stops outside it. A cron kicks it.
 export class Recorder implements DurableObject {
   private prev = new Map<string, { bucket: number; trips: Map<string, string>; extra: boolean }>()
   private rawBytes = { day: '', bytes: 0 }

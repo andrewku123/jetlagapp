@@ -1,12 +1,12 @@
 # Train recorder Worker
 
 Cloudflare Worker behind the postgame review: it records BART and 511 live trip
-updates every day 07:30-22:00 Pacific and stores saved rounds. Live at
+updates every day 08:30-22:00 Pacific and stores saved rounds. Live at
 https://jetlag-recorder.andrew-js-ku.workers.dev.
 
 ## Recording
 - A cron (`*/10 * * * *`) kicks the `Recorder` Durable Object, which polls on an
-  alarm while the Pacific clock is inside 07:30-22:00 and stops itself after.
+  alarm while the Pacific clock is inside 08:30-22:00 and stops itself after.
 - BART GTFS-RT every 30 s; 511 `tripupdates?agency=RG` every 61 s (59/hour,
   under 511's default 60/hour key limit), kept to the map's lines: Muni rail
   (J/K/L/M/N/T/F/S), VTA light rail, Caltrain and the Water Shuttle (OAS).

@@ -55,8 +55,8 @@ describe('keepRg', () => {
 
 describe('Pacific time', () => {
   it('finds the window across DST', () => {
-    expect(inWindow(pacificToMs('2026-11-29', '07:29'))).toBe(false)
-    expect(inWindow(pacificToMs('2026-11-29', '07:30'))).toBe(true)
+    expect(inWindow(pacificToMs('2026-11-29', '08:29'))).toBe(false)
+    expect(inWindow(pacificToMs('2026-11-29', '08:30'))).toBe(true)
     expect(inWindow(pacificToMs('2026-07-04', '21:59'))).toBe(true)
     expect(inWindow(pacificToMs('2026-07-04', '22:00'))).toBe(false)
     expect(pacificToMs('2026-11-29', '07:30')).toBe(Date.UTC(2026, 10, 29, 15, 30))
