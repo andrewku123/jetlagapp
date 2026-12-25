@@ -29,7 +29,7 @@ async function status(env: Env): Promise<Response> {
   const rec = (await (await recorder(env).fetch('https://recorder/status')).json()) as Record<string, unknown>
   const today = pacific(Date.now()).day
   const idx = await dayIndex(env, SOURCE, today)
-  return json({ window: '07:30-22:00 America/Los_Angeles', ...rec, today: idx })
+  return json({ window: '08:30-22:00 America/Los_Angeles', ...rec, today: idx })
 }
 
 const DAY_RE = /^\d{4}-\d{2}-\d{2}$/

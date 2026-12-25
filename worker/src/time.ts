@@ -1,6 +1,6 @@
 export const TZ = 'America/Los_Angeles'
-// Same window compute_headways.py uses for service.
-export const WINDOW_START_MIN = 7 * 60 + 30
+// Recording window, Pacific.
+export const WINDOW_START_MIN = 8 * 60 + 30
 export const WINDOW_END_MIN = 22 * 60
 
 const fmt = new Intl.DateTimeFormat('en-CA', {
