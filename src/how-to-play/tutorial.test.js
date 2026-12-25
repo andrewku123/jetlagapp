@@ -5,6 +5,8 @@ const page = readFileSync(new URL('../../how-to-play/index.html', import.meta.ur
 const captions = readFileSync(new URL('../../public/tutorial/captions-en.vtt', import.meta.url), 'utf8')
 const recordingScript = readFileSync(new URL('../../how-to-play/vo-script.md', import.meta.url), 'utf8')
 const normalize = (text) => text.replace(/\s+/g, ' ').trim()
+const cueTimes = [...captions.matchAll(/^(\S+) --> (\S+)$/gm)].map(([, start, end]) =>
+  [start, end].map((time) => time.split(':').reduce((seconds, part) => seconds * 60 + Number(part), 0)))
 
 describe('the public tutorial', () => {
   it('links the three official rules intros in the agreed order before the walkthrough', () => {
@@ -28,7 +30,7 @@ describe('the public tutorial', () => {
     const cues = captions.trim().split(/\n\n+/).slice(1)
     const script = [...recordingScript.matchAll(/^## \d:\d\d–\d:\d\d · .+\n\n(.+)$/gm)]
     expect(transcript).toHaveLength(6)
-    expect(transcript[0][1]).toBe("Which train should we take? First, match the service day to when you're playing. Every dot is a station. Open Controls, then Ask, and pick a question type. For example, choose Radar, set five miles, and center it on the seekers. The preview shows how many stations a yes or a no would leave, so either answer tells us where to look next. Let's ask.")
+    expect(transcript[0][1]).toBe("Which train should we take? First, match the service day to when you're playing. Every dot is a station. Open Controls, then Ask, and pick a question type. For example, choose Radar, set five miles, and center it on the seekers. The preview will show us how many stations a yes or no would leave. So either answer tells us where to look next. Let's ask.")
     expect(script.map((scene) => scene[1])).toEqual(transcript.map((scene) => scene[1]))
     expect(cues.length).toBeGreaterThan(10)
     expect(normalize(cues.map((cue) => cue.split('\n').slice(1).join(' ')).join(' ')))
@@ -36,16 +38,24 @@ describe('the public tutorial', () => {
   })
 
   it.each([
-    ['ask', 0, '0:00', '0:29'],
-    ['log', 29, '0:29', '0:56'],
-    ['hider', 56, '0:56', '1:22'],
-    ['endgame', 82, '1:22', '1:58'],
-    ['review', 118, '1:58', '2:24'],
-    ['play', 144, '2:24', '2:40'],
+    ['ask', 0, '0:00', '0:23'],
+    ['log', 23, '0:23', '0:46'],
+    ['hider', 46, '0:46', '1:07'],
+    ['endgame', 67, '1:07', '1:31'],
+    ['review', 91, '1:31', '1:45'],
+    ['play', 105, '1:45', '1:56'],
   ])('links the %s chapter to the matching transcript, recording script and video start', (chapter, seconds, time, end) => {
     expect(page).toContain(`href="#${chapter}" data-start="${seconds}"`)
     expect(page).toContain(`id="${chapter}">\n            <h3><span>${time}</span>`)
-    expect(captions).toContain(`00:0${time}.220 -->`)
+    expect(cueTimes.some(([start]) => start >= seconds && start < seconds + 0.5)).toBe(true)
     expect(recordingScript).toContain(`## ${time}–${end} ·`)
+  })
+
+  it('keeps captions ordered and within the edited walkthrough', () => {
+    for (const [[start, end], i] of cueTimes.map((times, index) => [times, index])) {
+      expect(start).toBeGreaterThanOrEqual(cueTimes[i - 1]?.[1] ?? 0)
+      expect(end).toBeGreaterThan(start)
+    }
+    expect(cueTimes.at(-1)[1]).toBeLessThan(115.6)
   })
 })
