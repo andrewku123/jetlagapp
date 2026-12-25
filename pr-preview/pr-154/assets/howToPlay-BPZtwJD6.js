@@ -1,0 +1,1 @@
+import"./modulepreload-polyfill-B5Qt9EMX.js";const t=document.querySelector("#tutorial");t&&document.querySelectorAll(".chapter[data-start]").forEach(e=>{e.addEventListener("click",r=>{r.ctrlKey||r.metaKey||r.shiftKey||r.altKey||t.error||(r.preventDefault(),t.currentTime=Number(e.dataset.start),t.focus({preventScroll:!0}),t.scrollIntoView({block:"nearest"}))})});
