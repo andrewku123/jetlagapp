@@ -111,7 +111,7 @@ Ten F-only surface stops on Market St inland of Embarcadero are excluded — the
 | Alum Rock | Orange | ✓ | ✓ | 37.3582, -121.8321 |
 | Bascom | Green | ✓ | ✓ | 37.2995, -121.9303 |
 | Baypointe | Blue, Orange | ✓ | ✓ | 37.4108, -121.9415 |
-| Bayshore/NASA | Orange | ✓ | ✓ | 37.4044, -122.0494 |
+| Bayshore NASA | Orange | ✓ | ✓ | 37.4044, -122.0494 |
 | Berryessa | Orange | ✓ | ✓ | 37.3874, -121.8615 |
 | Blossom Hill | Blue | ✓ | ✓ | 37.2532, -121.8418 |
 | Bonaventura | Blue, Green | ✓ | ✓ | 37.3888, -121.9299 |
@@ -121,7 +121,7 @@ Ten F-only surface stops on Market St inland of Embarcadero are excluded — the
 | Capitol | Blue | ✓ | ✓ | 37.2753, -121.8632 |
 | Champion | Green, Orange | ✓ | ✓ | 37.4089, -121.9520 |
 | Children’s Discovery Museum | Blue | ✓ | ✓ | 37.3278, -121.8937 |
-| Cisco Way | Orange | ✓ | ✓ | 37.4123, -121.9283 |
+| Cisco | Orange | ✓ | ✓ | 37.4123, -121.9283 |
 | Civic Center | Blue, Green | ✓ | ✓ | 37.3521, -121.9024 |
 | Component | Blue, Green | ✓ | ✓ | 37.3836, -121.9259 |
 | Convention Center | Blue, Green | ✓ | ✓ | 37.3301, -121.8898 |
@@ -144,7 +144,7 @@ Ten F-only surface stops on Market St inland of Embarcadero are excluded — the
 | Metro/Airport | Blue, Green | ✓ | ✓ | 37.3704, -121.9161 |
 | Middlefield | Orange | ✓ | ✓ | 37.3959, -122.0520 |
 | Moffett Park | Orange | ✓ | ✓ | 37.4024, -122.0335 |
-| Ohlone/Chynoweth | Blue | ✓ | ✓ | 37.2580, -121.8597 |
+| Ohlone-Chynoweth | Blue | ✓ | ✓ | 37.2580, -121.8597 |
 | Old Ironsides | Green, Orange | ✓ | ✓ | 37.4033, -121.9791 |
 | Orchard | Blue, Green | ✓ | ✓ | 37.3957, -121.9349 |
 | Penitencia Creek | Orange | ✓ | ✓ | 37.3810, -121.8545 |
