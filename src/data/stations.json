@@ -7906,7 +7906,7 @@
   }
  },
  {
-  "name": "Bayshore/NASA",
+  "name": "Bayshore NASA",
   "lat": 37.404385,
   "lon": -122.049395,
   "systems": [
@@ -7916,6 +7916,7 @@
    "VTA Orange"
   ],
   "aka": [
+   "Bayshore NASA",
    "Bayshore/NASA"
   ],
   "service": {
@@ -8298,7 +8299,7 @@
   }
  },
  {
-  "name": "Cisco Way",
+  "name": "Cisco",
   "lat": 37.41232,
   "lon": -121.928312,
   "systems": [
@@ -8308,6 +8309,7 @@
    "VTA Orange"
   ],
   "aka": [
+   "Cisco",
    "Cisco Way"
   ],
   "service": {
@@ -8321,7 +8323,7 @@
    }
   },
   "id": "s215",
-  "nameLength": 9,
+  "nameLength": 5,
   "county": "Santa Clara",
   "city": "San Jose city",
   "elevation": 6.5,
@@ -9204,7 +9206,7 @@
   }
  },
  {
-  "name": "Ohlone/Chynoweth",
+  "name": "Ohlone-Chynoweth",
   "lat": 37.258035,
   "lon": -121.859712,
   "systems": [
@@ -9214,6 +9216,7 @@
    "VTA Blue"
   ],
   "aka": [
+   "Ohlone-Chynoweth",
    "Ohlone/Chynoweth"
   ],
   "service": {
