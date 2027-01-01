@@ -1,8 +1,8 @@
 {
-  "bayarea/Alameda": "Mar 2025",
-  "bayarea/Contra Costa": "Sep 2025",
-  "bayarea/San Francisco": "Aug 2025",
-  "bayarea/San Mateo": "Jun 2025",
+  "bayarea/Alameda": "Jan 2026",
+  "bayarea/Contra Costa": "May 2026",
+  "bayarea/San Francisco": "May 2026",
+  "bayarea/San Mateo": "Mar 2026",
   "bayarea/Santa Clara": "Nov 2024",
   "dc/Alexandria city": "Feb 2025",
   "dc/Arlington": "Feb 2025",
@@ -11,6 +11,6 @@
   "dc/Loudoun": "Feb 2025",
   "dc/Montgomery": "May 2025",
   "dc/Prince George's": "Jun 2025",
-  "la/Los Angeles": "Nov 2025",
-  "sfmuni/San Francisco": "Aug 2025"
+  "la/Los Angeles": "Apr 2026",
+  "sfmuni/San Francisco": "May 2026"
 }
